@@ -2,6 +2,7 @@
 import { ApiError, postBinary } from './api';
 import { L3 } from './labels';
 import { sanitizeHtml } from './sanitize';
+import { navigate, stripBase } from './router';
 import type { NoteImageResult } from './types';
 
 export const MAX_NOTES = 50;
@@ -65,6 +66,25 @@ export function imageErrorMessage(error: unknown): string {
 
 export function uploadNoteImage(nodeId: string, file: File): Promise<NoteImageResult> {
   return postBinary<NoteImageResult>(`/api/work-hub/note-image?taskId=${encodeURIComponent(nodeId)}`, file, file.type);
+}
+
+/** Explicit activation for links inside contenteditable, where native clicks
+ * otherwise only move the caret. Preserve the same safe URI boundary as Notes. */
+export function activateNoteLink(target: EventTarget|null): boolean {
+  const anchor=target instanceof Element?target.closest('a[href]'):null;
+  if(!anchor)return false;
+  const href=anchor.getAttribute('href')||'';
+  if (/^\/app\/n\/[-\w/%?.=&]+$/.test(href)){navigate(stripBase(href));return true;}
+  if (/^#\/[-\w/%?.=&]+$/.test(href)){navigate(href.slice(1));return true;}
+  if (/^(https?:\/\/|mailto:)[^\s<>\u0000-\u001f]+$/i.test(href)){
+    try{
+      const url=new URL(href);
+      if(url.protocol==='mailto:'||(['http:','https:'].includes(url.protocol)&&url.hostname)){
+        window.open(href,'_blank','noopener,noreferrer');
+      }
+    }catch{/* Do not navigate invalid URLs. */}
+  }
+  return true;
 }
 
 export const FILE_URL = /^\/api\/file-hub\/file\?id=file_[0-9a-f]{32}&mode=inline$/;

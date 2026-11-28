@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { L3 } from '../../lib/labels';
 import { createPortal } from 'react-dom';
-import { checkImage, imageErrorMessage, uploadNoteImage } from '../../lib/noteHtml';
+import { activateNoteLink, checkImage, imageErrorMessage, uploadNoteImage } from '../../lib/noteHtml';
 import { NOTE_COLOR_CLASSES } from '../../lib/sanitize';
 import { useAnnounce } from '../announce';
 import { UnconfirmedControls } from '../agent/UnconfirmedMark';
@@ -341,6 +341,12 @@ export function NoteEditor({ nodeId, ordinal, draft, titleProblem, unconfirmedWr
           aria-multiline="true"
           aria-label={`${L3.noteBody}: ${draft.title}`}
           tabIndex={0}
+          onClick={event=>{
+            if(!event.altKey&&activateNoteLink(event.target)){event.preventDefault();event.stopPropagation();}
+          }}
+          onKeyDown={event=>{
+            if(event.key==='Enter'&&activateNoteLink(event.target)){event.preventDefault();event.stopPropagation();}
+          }}
           onInput={emit}
           onBlur={emit}
           onPaste={onPaste}

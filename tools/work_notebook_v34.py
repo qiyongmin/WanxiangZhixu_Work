@@ -64,8 +64,12 @@ def ensure_journal(con, owner):
         if found["archived_at"] or found["title"] != JOURNAL_TITLE:
             con.execute("UPDATE work_note_sections SET title=?,archived_at=NULL,updated_at=? WHERE id=?",
                         (JOURNAL_TITLE, nb._stamp(), found["id"]))
-        return found["id"]
-    return nb._section_create(con, owner, JOURNAL_TITLE, "journal", migrating=True)["id"]
+        journal_id=found["id"]
+    else:
+        journal_id=nb._section_create(con, owner, JOURNAL_TITLE, "journal", migrating=True)["id"]
+    import work_notebook_v36 as v36
+    if v36.ready(con):v36.ensure_general(con,owner)
+    return journal_id
 
 def _valid_date_from_timestamp(timestamp):
     if not isinstance(timestamp, str) or len(timestamp) < 10:
@@ -224,6 +228,9 @@ def pages_view(params, path=None):
         condition = "IS NOT NULL" if archived else "IS NULL"
         args = [owner]
         where = "p.owner_id=? AND p.archived_at " + condition + " AND s.archived_at IS NULL"
+        import work_notebook_v36 as v36
+        if v36.ready(con):
+            where += f" AND NOT EXISTS(SELECT 1 FROM {v36.DRAFT} d WHERE d.page_id=p.id) AND NOT EXISTS(SELECT 1 FROM {v36.TABLE} d WHERE d.page_id=p.id)"
         if section:
             where += " AND p.section_id=?"
             args.append(section)
@@ -386,6 +393,8 @@ def timeline_date_set(body, path=None):
     with nodes._writer(path) as con:
         _require(con)
         pg = nb._page(con, body.get("pageId") or "")
+        import work_notebook_v36 as v36
+        v36.guard_body(con,pg['id'])
         nb._node(con, pg["owner_id"])
         section = nb._section(con, pg["owner_id"], pg["section_id"])
         if section["role"] != "journal":
@@ -494,6 +503,8 @@ def event_view(params, path=None):
 def restore_event(body, path=None):
     with nodes._writer(path) as con:
         _require(con)
+        import work_notebook_v36 as v36
+        if v36.ready(con): nb._err('Use unified Event restore','notebook_v36_required',409)
         event = con.execute("SELECT * FROM work_note_events WHERE id=?",
                             (body.get("eventId") or "",)).fetchone()
         if not event:

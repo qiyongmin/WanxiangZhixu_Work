@@ -95,16 +95,24 @@ def install_demo(root: Path) -> dict:
         'title': 'Welcome to Orion (fictional demo)',
         'html': '<p>This entire project is fictional and contains no company information.</p>',
     }, path=db)['page']
-    event = notebook.event_action({
-        'action': 'notebook-event-create', 'id': 'demo-orion',
-        'kind': 'milestone', 'title': 'Fictional checkpoint',
-        'eventDate': '2026-01-15', 'html': '<p>Synthetic demonstration only.</p>',
-        'pageIds': [page['id']], 'taskIds': ['demo-orion-task-a'],
-    }, path=db)['event']
+    import work_notebook_v36 as unified
+    if unified.status(db)['ready']:
+        draft=unified.draft_create({'id':'demo-orion'},db)['page']
+        event=unified.event_save({'pageId':draft['id'],'bodyBaseRevision':draft['revision'],
+            'kind':'milestone','title':'Fictional checkpoint','eventDate':'2026-01-15',
+            'json':{'type':'doc','content':[{'type':'paragraph','content':[{'type':'text','text':'Synthetic demonstration only.'}]}]},
+            'referencePageIds':[page['id']],'relatedTaskIds':['demo-orion-task-a']},db)['event']
+    else:
+        event = notebook.event_action({
+            'action': 'notebook-event-create', 'id': 'demo-orion',
+            'kind': 'milestone', 'title': 'Fictional checkpoint',
+            'eventDate': '2026-01-15', 'html': '<p>Synthetic demonstration only.</p>',
+            'pageIds': [page['id']], 'taskIds': ['demo-orion-task-a'],
+        }, path=db)['event']
     return {
         'status': 'synthetic-demo-created', 'recordCount': len(records) + 1,
         'materialCount': 1, 'materialId': sample_material['id'],
-        'pageCount': 1, 'eventCount': 1, 'rootId': 'demo-orion',
+        'pageCount': 1, 'eventCount': 1, 'eventDocumentCount': 1 if unified.status(db)['ready'] else 0, 'rootId': 'demo-orion',
         'note': 'All content is fictional; no uploaded files, actual people or real service addresses.',
         'eventId': event['id'],
     }

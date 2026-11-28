@@ -1,3 +1,4 @@
+import { TodayFocus } from './TodayFocus';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, get } from '../../lib/api';
 import { localNow, localToday } from '../../lib/dates';
@@ -230,14 +231,11 @@ export function CockpitOverview() {
 
   return (
     <div className="cockpit-overview cockpit-clarity" data-design="clarity-layers">
-      <header className="clarity-hero">
-        <span className="clarity-eyebrow">YOUR DAILY COMMAND CENTER</span>
-        <h2>A clearer day, at a glance.</h2>
-        <p>Urgent decisions, important follow-ups and what comes next — with context.</p>
-      </header>
+      <TodayFocus />
+      <details className="focus-planning"><summary>Planning overview</summary>
       <KpiStrip queries={queries} />
       <div className="clarity-filterbar" role="group" aria-label="Filter Cockpit work">
-        <span className="clarity-filter-label">QUICK VIEW</span>
+        
         <div className="clarity-filter-scopes" role="group" aria-label="Workstream filter">
           <button type="button" className={scope==='all'?'clarity-filter is-active':'clarity-filter'}
             aria-pressed={scope==='all'} onClick={()=>setScope('all')}>All work</button>
@@ -269,6 +267,7 @@ export function CockpitOverview() {
         <RecentTimeline query={queries.recent} gone={gone}
           activeId={nav.activeId} onOpen={onOpen} onSelect={nav.setActiveId}/>
       </div>
+      </details>
     </div>
   );
 }

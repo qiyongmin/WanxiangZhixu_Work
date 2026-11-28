@@ -198,7 +198,7 @@ describe('App 与 MigrationGate 集成', () => {
     await flush();
     expect(c.querySelector('.error-bar')?.textContent).toContain('Could not load the navigation tree');
     const entries = Array.from(c.querySelectorAll('.entry')).map((a) => a.textContent);
-    expect(entries).toEqual(['Cockpit', 'AI Resources', 'Files', 'Agent access', 'Settings']);
+    expect(entries).toEqual(['Cockpit', 'AI Resources']);
     expect(c.querySelector('.toolbar-brand')?.getAttribute('aria-label')).toBe('万象知序 - Work');
     expect(c.querySelector('.toolbar-brand')?.textContent).toContain('万象知序');
     expect(c.querySelector('.toolbar-brand')?.textContent).toContain('Work');
@@ -210,8 +210,10 @@ describe('App 与 MigrationGate 集成', () => {
     click(c.querySelector('.error-bar button') as Element);
     await flush();
     expect(c.querySelector('[role="tree"]')).not.toBeNull();
-    click(Array.from(c.querySelectorAll('.entry')).find((a) => a.textContent === 'Settings') as Element);
+    click(c.querySelector('.toolbar a[href="/app/settings"]')!);
     await flush(1);
+    expect(c.querySelector('.settings-tools a[href="/app/agent/access"]')).not.toBeNull();
+    expect(c.querySelector('.settings-tools a[href="/app/files"]')).not.toBeNull();
     expect(c.querySelector('main')?.textContent).toContain('Yongmin Qi');
     expect(c.querySelector('main')?.textContent).not.toContain('Keyboard shortcuts');
   });

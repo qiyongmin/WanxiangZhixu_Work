@@ -4,6 +4,7 @@ import { describeError } from '../../lib/errors';
 import { useQuery, invalidate, setData } from '../../lib/queryCache';
 import { navigate, nodePath, useAppPath } from '../../lib/router';
 import { notifyDraftChange, registerEditor, hasUnsavedDraft } from '../../lib/draftGuard';
+import { JournalWorkspace, startEventDraft } from './JournalWorkspace';
 import { NotebookEventEditor } from './NotebookEventEditor';
 import { cleanNoteHtml } from '../../lib/noteHtml';
 import { permanentlyDeleteNotebookItem, type NotebookDeleteKind } from '../../lib/notebookPurge';
@@ -243,6 +244,7 @@ export function NotebookV3({node}:{node:NodeDTO}) {
     }
   },[path]);
   const status=useQuery<NotebookStatus>('notebook-status',signal=>get('notebook-status',{}, {signal}));
+  const v36=useQuery<{ready:boolean}>('notebook-v36-status',signal=>get('notebook-v36-status',{}, {signal}));
   const v35=useQuery<{ready:boolean}>('notebook-v35-status',signal=>get('notebook-v35-status',{}, {signal}));
   const sections=useQuery<SectionsResponse>('notebook-sections:'+node.id,
     signal=>get('notebook-sections',{id:node.id},{signal}));
@@ -253,17 +255,22 @@ export function NotebookV3({node}:{node:NodeDTO}) {
   const journal=sections.data?.sections.find(section=>section.role==='journal');
   const currentSection=(mode==='timeline'&&journal)
     ?journal:(sections.data?.sections.find(section=>section.id===sectionId)??journal??sections.data?.sections[0]??null);
+  const mapped=useQuery<{id?:string}>('notebook-v36-legacy:'+node.id+':'+(pageId??legacyNote??'none'),
+    signal=>get('notebook-v36-event',{id:node.id,page:pageId,note:legacyNote},{signal}),
+    {enabled:v36.data?.ready===true&&Boolean(pageId||legacyNote)&&!eventId});
   const isJournal=currentSection?.role==='journal';
+  const resolvingLegacy=v36.data?.ready===true&&Boolean(pageId||legacyNote)&&!eventId&&!mapped.data&&mapped.status!=='error';
+  const unified=v36.data?.ready===true&&(Boolean(eventId||params.get('draft')||mapped.data?.id)||mode==='timeline'||(isJournal&&!pageId&&!legacyNote));
   const pages=useQuery<PagesResponse>(
     'notebook-pages:'+node.id+':'+(currentSection?.id??'none')+':'+pageOffset+':'+search+':'+showArchived,
     signal=>get('notebook-pages',{id:node.id,section:currentSection?.id,limit:40,offset:pageOffset,q:search,archived:showArchived?'1':undefined},{signal}),
-    {enabled:mode==='pages'&&Boolean(currentSection)});
+    {enabled:mode==='pages'&&!unified&&!resolvingLegacy&&Boolean(currentSection)});
   const actualPageId=showArchived?null:(pageId??(!legacyNote?pages.data?.items[0]?.id:null)??null);
   const detail=useQuery<Page>('notebook-page:'+node.id+':'+(actualPageId??legacyNote??'none'),
     async signal=>{
       const data=await get<Page>('notebook-page',{id:node.id,page:actualPageId,note:!actualPageId?legacyNote:null},{signal});
       return data;
-    },{enabled:mode==='pages'&&!showArchived&&Boolean(actualPageId||legacyNote)});
+    },{enabled:mode==='pages'&&!unified&&!resolvingLegacy&&!showArchived&&Boolean(actualPageId||legacyNote)});
   const events=useQuery<TimelineResponse>(
     'notebook-timeline:'+node.id+':'+status.data?.version+':'+showArchivedEvents+':'+source+':'+kind+':'+dateFrom+':'+dateTo+':'+eventOffset,
     async signal=>{
@@ -278,10 +285,10 @@ export function NotebookV3({node}:{node:NodeDTO}) {
         date:event.event_date,eventTime:event.event_time,title:event.title,kind:event.kind,
         sourcePath:event.sourcePath,linkedPageIds:event.pageIds,linkedTaskIds:event.taskIds,
       }))};
-    },{enabled:mode==='timeline'&&Boolean(status.data)});
+    },{enabled:mode==='timeline'&&!unified&&Boolean(status.data)});
   const eventDetail=useQuery<EventEntry>('notebook-event:'+node.id+':'+(eventId??'none'),
     signal=>get('notebook-event',{id:node.id,event:eventId},{signal}),
-    {enabled:mode==='timeline'&&Boolean(eventId)});
+    {enabled:mode==='timeline'&&!unified&&Boolean(eventId)});
   const currentPage=detail.data;
   const focusedPageDetail=useQuery<Page>(
     'notebook-timeline-page:'+node.id+':'+(focusedTimelinePage?.pageId??'none'),
@@ -289,11 +296,11 @@ export function NotebookV3({node}:{node:NodeDTO}) {
     {enabled:mode==='timeline'&&Boolean(focusedTimelinePage?.pageId)});
   const menuPage=pages.data?.items.find(item=>item.id===menuPageId)??null;
   useEffect(()=>{
-    if(mode==='pages' && currentPage && !hasUnsavedDraft() &&
+    if(!unified&&!resolvingLegacy&&mode==='pages' && currentPage && !hasUnsavedDraft() &&
        (legacyNote || (pageId&&sectionId!==currentPage.section_id))){
       navigate(pageUrl(node.id,currentPage.section_id,currentPage.id),{replace:true});
     }
-  },[mode,currentPage,legacyNote,pageId,sectionId,node.id]);
+  },[mode,currentPage,legacyNote,pageId,sectionId,node.id,unified,resolvingLegacy]);
   const switchMode=(next:'pages'|'timeline')=>{
     setError('');setSelectedEvent(null);setFocusedTimelinePage(null);
     navigate(nodePath(node.id,'notes')+(next==='pages'?
@@ -410,6 +417,7 @@ export function NotebookV3({node}:{node:NodeDTO}) {
     if(page){invalidate('notebook-events:');invalidate('notebook-timeline:');selectPage(page.id,page.section_id);}
   };
   const createEvent=async(page?:Page)=>{
+    if(v36.data?.ready){try{await startEventDraft(node.id,page?.id);}catch(err){setError(describeError(err));}return;}
     const title=ask('Timeline Event title',page?.title??'Project update');if(!title)return;
     const date=ask('Event Date (YYYY-MM-DD)',dateToday());if(!date)return;
     const select=ask('Event type: journal, meeting, decision, milestone or other','milestone');
@@ -485,8 +493,8 @@ export function NotebookV3({node}:{node:NodeDTO}) {
       <nav className="notebook-section-tabs notebook-v34-tabs" aria-label="Notebook Sections">
       {(sections.data?.sections??[]).map(section=><button type="button" key={section.id}
         data-tone={section.role==='journal'?0:sectionTone(section.id)}
-        aria-current={currentSection?.id===section.id?'page':undefined}
-        className={currentSection?.id===section.id?'is-active':''}
+        aria-current={(unified?section.role==='journal':currentSection?.id===section.id)?'page':undefined}
+        className={(unified?section.role==='journal':currentSection?.id===section.id)?'is-active':''}
         onClick={()=>selectSection(section.id)}
         onDoubleClick={()=>void renameNamedSection(section)}
         onContextMenu={event=>{event.preventDefault();selectSection(section.id);setSectionActionsOpen(true);}}
@@ -525,7 +533,7 @@ export function NotebookV3({node}:{node:NodeDTO}) {
       </div>:null}
     </div>
     </div>
-    <div className="notebook-v34-topline">
+    {!v36.data?.ready?<div className="notebook-v34-topline">
       <div className="notebook-v34-view-tabs" role="group" aria-label="Journal view">
         {isJournal||mode==='timeline'?<>
           <button type="button" aria-pressed={mode==='pages'} onClick={()=>switchMode('pages')}>Pages</button>
@@ -534,15 +542,17 @@ export function NotebookV3({node}:{node:NodeDTO}) {
       </div>
       <div className="notebook-top-utilities">
         <button type="button" className="btn notebook-quick-capture"
-          title="Capture a quick Page in Journal / Timeline" aria-label="Quick Capture"
-          onClick={()=>void quick()}><Icon name="plus" size={15}/><span>Quick Capture</span></button>
+          title="记入 Journal" aria-label="记入 Journal"
+          onClick={()=>void quick()}><Icon name="plus" size={15}/><span>记入 Journal</span></button>
         {isJournal||mode==='timeline'?<button type="button" className="btn notebook-new-event"
           title="Create a standalone Timeline Event or Milestone"
           aria-label="New Event" onClick={()=>void createEvent()}>
           <Icon name="history" size={15}/><span>New Event</span></button>:null}
       </div>
-    </div>
-    {mode==='pages'?<>
+    </div>:null}
+    {unified?<JournalWorkspace key={node.id} node={node} params={params}/>:null}
+    {resolvingLegacy?<p className="muted">Resolving Notes link…</p>:null}
+    {mode==='pages'&&!unified&&!resolvingLegacy?<>
       <div className="notebook-two-pane notebook-onenote-canvas" data-tone={currentSection?sectionTone(currentSection.id):undefined}>
         <div className="notebook-page-stage">
           <div className="notebook-canvas-tools">
@@ -582,9 +592,9 @@ export function NotebookV3({node}:{node:NodeDTO}) {
         <aside className={sidebarOpen?'notebook-page-sidebar is-open':'notebook-page-sidebar'} aria-label="Pages">
           <div className="notebook-page-sidebar-head">
             <div className="notebook-page-tools">
-              <button type="button" className="btn notebook-add-page-primary"
+              {(showArchived || pages.data?.total !== 0 || search.trim() || !currentSection || node.archivedAt) && <button type="button" className="btn notebook-add-page-primary"
                 onClick={()=>void createPage()} aria-label="Add Page" title="Add a new Page">
-                <Icon name="edit" size={15}/><span>Add Page</span></button>
+                <Icon name="edit" size={15}/><span>Add Page</span></button>}
               <button type="button" className={showArchived?'btn btn-icon notebook-archived-icon is-active':'btn btn-icon notebook-archived-icon'}
                 aria-label={showArchived?'Show active Pages':'Show archived Pages'}
                 title={showArchived?'Show active Pages':'Show archived Pages'}
@@ -627,7 +637,7 @@ export function NotebookV3({node}:{node:NodeDTO}) {
               <label className="notebook-context-move">Move to Section
                 <select aria-label="Move Page to Section" value={menuPage.section_id}
                   onChange={event=>{void moveMenuPage(menuPage,event.target.value);setPageMenuOpen(false);}}>
-                  {(sections.data?.sections??[]).map(s=><option value={s.id} key={s.id}>{s.title}</option>)}
+                  {(sections.data?.sections??[]).filter(s=>!v36.data?.ready||s.role!=='journal').map(s=><option value={s.id} key={s.id}>{s.title}</option>)}
                 </select>
               </label>
               <button type="button" role="menuitem" onClick={()=>void archivePage(menuPage)}>Archive Page</button>
@@ -661,7 +671,7 @@ export function NotebookV3({node}:{node:NodeDTO}) {
         </aside>
       </div>
     </>:null}
-    {mode==='timeline'?<div className="notebook-timeline notebook-v34-timeline" data-root-id={events.data?.rootId}>
+    {mode==='timeline'&&!unified?<div className="notebook-timeline notebook-v34-timeline" data-root-id={events.data?.rootId}>
       <div className="notebook-timeline-filters">
         {status.data?.version===4?<label className="kbw-notebook-archive-toggle"><input type="checkbox"
           checked={showArchivedEvents} onChange={e=>{setShowArchivedEvents(e.target.checked);setEventOffset(0);}}/>

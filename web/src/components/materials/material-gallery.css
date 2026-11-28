@@ -1,0 +1,66 @@
+.app-shell .materials-v3-rows.material-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,255px),1fr));gap:12px}
+.app-shell .material-gallery>li{min-width:0;display:flex;flex-direction:column;padding:0;cursor:pointer}
+.app-shell .material-gallery .gallery-thumb{display:block;position:relative;width:100%;aspect-ratio:1.95;border:0;padding:0;background:var(--bg-subtle);border-radius:12px 12px 0 0;overflow:hidden;cursor:zoom-in}
+.material-cover{display:grid;width:100%;height:100%;place-items:center;overflow:hidden;position:relative;pointer-events:none}
+.material-cover img{width:100%;height:100%;object-fit:contain}
+.material-cover iframe{position:absolute;inset:0;width:250%;height:250%;transform:scale(.4);transform-origin:top left;border:0;background:white;pointer-events:none}
+.cover-excerpt{align-self:stretch;justify-self:stretch;text-align:start;padding:12px 18px;background:white;color:#273642;font:11px/1.5 system-ui;white-space:pre-wrap;overflow:hidden}
+.gallery-format{display:grid;justify-items:center;gap:4px}
+.app-shell .material-gallery .materials-v3-row{padding:8px 11px;display:flex;flex-wrap:wrap;align-items:start}
+.app-shell .material-gallery .materials-v3-file-info{flex:1 1 85%;display:block}
+.app-shell .material-gallery .material-compact-name,.app-shell .file-name-list .material-compact-name{white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip;height:auto;line-height:1.4;text-align:start}
+.app-shell .material-gallery .materials-v3-row-actions{margin-top:auto;margin-left:auto}
+.app-shell .file-name-list>li[data-card-style]{padding:0;border:0;border-radius:4px;box-shadow:none;background:transparent}
+.app-shell .file-name-list .materials-v3-row{min-height:34px;padding:5px;gap:3px;flex-wrap:nowrap}
+.app-shell .file-name-list .materials-v3-file-info{display:block}
+.file-name-list :is(.materials-v3-file-meta,.materials-v3-card-tags,.materials-v3-row>svg,.materials-v3-row-actions> :not(details)){display:none!important}
+.material-reader[open]{inset:0;margin:0;border:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:transparent;display:grid;place-items:center;padding:0;color:var(--text)}
+.material-reader::backdrop{background:rgba(14,18,28,.82)}
+.reader-window{width:min(92vw,1240px);height:86dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:var(--surface);border-radius:12px;overflow:hidden;box-shadow:0 16px 64px #0005}
+.reader-full .reader-window{width:100vw;height:100dvh;border-radius:0}
+.reader-window header,.reader-window footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px}
+.reader-window header strong{flex:1;min-width:0;overflow-wrap:anywhere}.reader-body{overflow:auto;min-height:0;padding:0 8px}.reader-body .preview-frame{width:100%;height:calc(86dvh - 135px);min-height:180px}.reader-full .preview-frame{height:calc(100dvh - 135px)}
+.reader-body .preview-image{max-width:100%;max-height:100%;object-fit:contain}
+@media(max-width:640px){.reader-window{width:96vw;height:90dvh}.reader-window footer{gap:3px}}
+@media(prefers-reduced-motion:no-preference){.reader-window{animation:reader-appear .18s ease-out}@keyframes reader-appear{from{opacity:.4;transform:scale(.98)}}}
+
+/* The cover determines the card geometry; only its caption participates below it. */
+:root .app-shell .materials-explorer-v3 .material-gallery {
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:14px;
+}
+:root .app-shell .materials-explorer-v3 .material-gallery>li[data-card-style] {
+  position:relative;display:flex;flex-direction:column;padding:0;min-width:0;
+}
+:root .app-shell .material-gallery .gallery-thumb {
+  width:100%;height:auto;min-height:0;aspect-ratio:16/8.5;flex:none;max-width:none;
+}
+:root .app-shell .material-gallery .materials-v3-row {
+  position:static;display:block;min-height:0;height:auto;padding:8px 12px;
+}
+:root .app-shell .material-gallery .materials-v3-file-info {
+  position:static;display:block;min-height:0;height:auto;
+}
+:root .app-shell .material-gallery .material-compact-name {
+  white-space:normal;overflow-wrap:anywhere;display:block;height:auto;max-height:none;
+}
+:root .app-shell .material-gallery .materials-v3-row>.material-format-icon {
+  position:absolute;inset:7px auto auto 7px;z-index:1;min-width:0;width:auto;height:19px;min-height:0;padding:2px 5px;display:inline-flex;align-items:center;border-radius:4px;background:var(--surface);pointer-events:none;
+}
+.material-gallery .materials-v3-row>.material-format-icon svg {display:none}
+.material-gallery .materials-v3-row>.material-format-icon .material-format-label {position:static;font-size:9px;line-height:1}
+.material-gallery .materials-v3-row>input[type=checkbox]{position:absolute;top:30px;left:7px;z-index:2}
+:root .app-shell .material-gallery .materials-v3-row-actions {
+  position:absolute;inset:6px 6px auto auto;z-index:3;width:auto;margin:0;padding:2px;background:var(--surface);border-radius:6px;
+}
+.gallery-file-details{display:contents}
+.material-gallery .gallery-file-details {position:absolute;inset:auto 8px auto 8px;bottom:100%;display:none;}
+.material-gallery .materials-v3-file-info .gallery-file-details {top:36px;bottom:auto;left:auto;max-width:calc(100% - 16px);padding:4px 8px;background:var(--surface);border-radius:5px;pointer-events:none;z-index:2;}
+.material-gallery>li:is(:hover,:focus-within) .gallery-file-details {display:block;}
+@media(hover:hover) and (pointer:fine){.material-gallery>li:not(:hover):not(:focus-within) .materials-v3-row-actions{opacity:0;pointer-events:none}}
+.material-reader .reader-window{width:calc(100vw - 16px);height:calc(100dvh - 16px);max-width:none;}
+.material-reader.reader-full .reader-window{width:100vw;height:100dvh;}
+.material-reader .reader-body{padding:0;container-type:size}
+.material-reader .reader-body .preview-frame{height:calc(100cqh - 44px);min-height:0;max-height:none}
+.material-reader .reader-body .preview-image{width:100%;height:calc(100cqh - 32px);max-height:none}
+.material-reader .reader-window header,.material-reader .reader-window footer{padding:3px 10px}
+@media(max-width:640px){.material-reader .reader-window{width:100vw;height:100dvh;border-radius:0}}

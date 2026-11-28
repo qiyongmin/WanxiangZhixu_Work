@@ -12,6 +12,7 @@ import json
 import work_notebook as nb
 import work_notebook_v34 as v34
 import work_notebook_v35 as v35
+import work_notebook_v36 as v36
 import work_hub_nodes as nodes
 import work_hub_store as store
 
@@ -46,6 +47,7 @@ def _record(con, kind, target, owner):
     if kind == "section" and row["role"] == "journal" and v34.ready(con):
         nb._err("The fixed Journal / Timeline Section cannot be deleted",
                 "notebook_journal_protected", 409)
+    if kind=='page': v36.guard_body(con,target)
     return row
 
 
@@ -66,6 +68,13 @@ def _snapshot(con, kind, row):
                             (target,)).fetchall()
     elif kind == "page":
         pages = [row]
+    elif kind=='event' and v36.ready(con):
+        d=con.execute(f'SELECT page_id FROM {v36.TABLE} WHERE event_id=?',(target,)).fetchone()
+        if d:
+            p=nb._page(con,d['page_id'],active=False)
+            if nb._page_detail(con,p)['unconfirmedWriteIds']:
+                nb._err('Resolve pending Agent review before permanent deletion','notebook_delete_review',409)
+            pages=[p]
     if pages:
         ids = [page["id"] for page in pages]
         payload["pageCount"] = len(ids)
@@ -77,7 +86,7 @@ def _snapshot(con, kind, row):
             if v35.ready(con):
                 payload["attachmentRefs"] += con.execute(
                     "SELECT count(*) FROM work_note_v35_refs WHERE page_id=?", (pid,)).fetchone()[0]
-    elif kind == "event":
+    if kind == "event":
         payload["linkedPageCount"] = con.execute(
             "SELECT count(*) FROM work_note_event_pages WHERE event_id=?",
             (target,)).fetchone()[0]
@@ -207,6 +216,12 @@ def delete(body, path=None):
         elif kind == "page":
             _purge_page(con, target)
         else:
+            if v36.ready(con):
+                d=con.execute(f'SELECT page_id FROM {v36.TABLE} WHERE event_id=?',(target,)).fetchone()
+                if d:
+                    con.execute(f'DELETE FROM {v36.TABLE} WHERE event_id=?',(target,))
+                    con.execute('DELETE FROM work_note_v36_event_revisions WHERE event_id=?',(target,))
+                    _purge_page(con,d['page_id'])
             for table in EVENT_OWNED_TABLES:
                 con.execute(f"DELETE FROM {table} WHERE event_id=?", (target,))
             con.execute("DELETE FROM work_note_events WHERE id=?", (target,))
@@ -217,7 +232,7 @@ def delete(body, path=None):
                     "notebook_delete_integrity", 409)
         return {
             "deleted": True, "kind": kind, "targetId": target,
-            "deletedPages": current["pageCount"] if kind != "event" else 0,
+            "deletedPages": current["pageCount"],
             "detachedEventLinks": current["linkedEventCount"],
             "filesPreserved": True,
         }

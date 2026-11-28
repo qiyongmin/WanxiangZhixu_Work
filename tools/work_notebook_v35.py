@@ -6,6 +6,7 @@ without a separately established server authorization model.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import html
 import json
@@ -502,6 +503,8 @@ def _same_scope(con, pg, fid):
         _error("Attachment is in File Hub trash", "notebook_file_missing", 409)
     if con.execute("SELECT 1 FROM work_note_v35_staging WHERE page_id=? AND file_id=?",
                    (pg["id"],fid)).fetchone():return data
+    import work_notebook_v36 as v36
+    if v36.ready(con) and con.execute(f'SELECT 1 FROM work_note_v35_staging s JOIN {v36.DRAFT} d ON d.page_id=s.page_id WHERE d.owner_id=? AND d.discarded=1 AND s.file_id=? AND s.status=\'staged\'',(pg['owner_id'],fid)).fetchone():return data
     _,root=nb._node(con,pg["owner_id"])
     for link in data.get("links",[]):
         target=link.get("target_id")
@@ -537,7 +540,7 @@ def _legacy_signature(source):
     return normalized,result.images,result.links,result.colors
 
 
-def document_save(body, path=None):
+def document_save(body, path=None, *, connection=None, historical_restore=False):
     doc = body.get("json")
     encoded, refs = _validate_json(doc)
     html_text = _render(doc)
@@ -550,8 +553,11 @@ def document_save(body, path=None):
     title = nb._validate_title(body.get("title"))
     if type(revision) is not int: _error("Expected Page revision", "revision_conflict", 409)
     content_hash = hashlib.sha256(encoded.encode()).hexdigest()
-    with nodes._writer(path) as con:
+    with (nodes._writer(path) if connection is None else contextlib.nullcontext(connection)) as con:
         if not ready(con): _error("Notes V3.5 migration required", "notebook_v35_migration_required", 409)
+        if connection is None:
+            import work_notebook_v36 as v36
+            v36.guard_body(con, page_id)
         pg = nb._page(con, page_id)
         nb._node(con, pg["owner_id"])
         if pg["revision"] != revision:
@@ -571,7 +577,7 @@ def document_save(body, path=None):
                 try: file_hub.content(fid, pin)
                 except Exception: _error("Pinned File Hub revision is unavailable", "notebook_file_revision_missing", 409)
         old = _doc_row(con, page_id)
-        if not old and pg["html"].strip():
+        if not old and pg["html"].strip() and not (historical_restore and connection is not None):
             source_text,source_images,source_links,source_colors=_legacy_signature(pg["html"])
             target_text,target_images,target_links,target_colors=_legacy_signature(html_text)
             if (source_text not in target_text or not set(source_images).issubset(set(target_images))
@@ -627,6 +633,8 @@ def document_save(body, path=None):
         result = {"page":nb._page_detail(con,nb._page(con,page_id)), "changed":True,
                   "contentSha256":content_hash,"indexStatus":"pending",
                   "attachmentSyncStatus":"pending" if changes else "unchanged"}
+    if connection is not None:
+        return result
     try: index_page(page_id,path)
     except (sqlite3.Error,ValueError): pass
     try: reconcile_file_links(path)
@@ -708,8 +716,11 @@ def staged_files(params,path=None):
         nb._node(con,owner)
         pg=nb._page(con,page_id)
         if pg['owner_id']!=owner:_error('Wrong Page owner','notebook_owner_mismatch',403)
-        rows=con.execute('SELECT * FROM work_note_v35_staging WHERE page_id=? AND status=? '
-                         'ORDER BY created_at DESC LIMIT 80',(page_id,'staged')).fetchall()
+        import work_notebook_v36 as v36
+        if v36.ready(con):
+            rows=con.execute(f'SELECT s.* FROM work_note_v35_staging s LEFT JOIN {v36.DRAFT} d ON d.page_id=s.page_id WHERE (s.page_id=? OR (d.owner_id=? AND d.discarded=1)) AND s.status=? ORDER BY s.created_at DESC LIMIT 80',(page_id,owner,'staged')).fetchall()
+        else:
+            rows=con.execute('SELECT * FROM work_note_v35_staging WHERE page_id=? AND status=? ORDER BY created_at DESC LIMIT 80',(page_id,'staged')).fetchall()
     import file_hub
     items=[]
     for row in rows:
@@ -733,10 +744,12 @@ def page_options(params,path=None):
         nb._require(con)
         _,root=nb._node(con,owner)
         index=nodes._Index(con)
+        import work_notebook_v36 as v36
+        hidden=f' AND NOT EXISTS(SELECT 1 FROM {v36.DRAFT} d WHERE d.page_id=p.id)' if v36.ready(con) else ''
         rows=con.execute("SELECT p.id,p.owner_id,p.section_id,p.title,p.revision "
                          "FROM work_note_pages p JOIN work_note_sections s ON s.id=p.section_id "
-                         "WHERE p.archived_at IS NULL AND s.archived_at IS NULL AND p.title LIKE ? "
-                         "ORDER BY p.updated_at DESC LIMIT 150",("%"+q+"%",)).fetchall()
+                         "WHERE p.archived_at IS NULL AND s.archived_at IS NULL AND p.title LIKE ? "+hidden+
+                         " ORDER BY p.updated_at DESC LIMIT 150",("%"+q+"%",)).fetchall()
         items=[]
         for pg in rows:
             try:
@@ -767,8 +780,13 @@ def email_preview(params,path=None):
         nb._node(con,owner)
         page=nb._page(con,page_id)
         if page["owner_id"] != owner:_error("Page does not belong to notebook","notebook_owner_mismatch",403)
-        ref=con.execute("SELECT * FROM work_note_v35_refs WHERE page_id=? AND file_id=? AND kind=?",
-                        (page_id,fid,"email")).fetchone()
+        ref_id=params.get("refId")
+        if ref_id:
+            ref=con.execute("SELECT * FROM work_note_v35_refs WHERE page_id=? AND file_id=? AND kind=? AND ref_id=?",
+                            (page_id,fid,"email",ref_id)).fetchone()
+        else:
+            ref=con.execute("SELECT * FROM work_note_v35_refs WHERE page_id=? AND file_id=? AND kind=?",
+                            (page_id,fid,"email")).fetchone()
         if ref is None: _error("Email is not attached to this Page","notebook_v35_file_scope",403)
         revision=ref["pinned_revision"] if ref["policy"]=="pinned" else None
     source,name=file_hub.content(fid,revision)
@@ -808,7 +826,12 @@ def index_page(page_id,path=None):
         content_sha=d["content_sha256"] if d else hashlib.sha256(pg["html"].encode()).hexdigest()
         con.execute("DELETE FROM work_note_v35_fts WHERE page_id=?",(page_id,))
         # Include full Page text and Block excerpts with stable IDs.
-        if not pg["archived_at"]:
+        import work_notebook_v36 as v36
+        draft=v36.ready(con) and con.execute(f'SELECT 1 FROM {v36.DRAFT} WHERE page_id=?',(page_id,)).fetchone()
+        if not pg["archived_at"] and not draft:
+            if v36.ready(con):
+                legacy=con.execute(f'SELECT legacy_summary FROM {v36.TABLE} WHERE page_id=?',(page_id,)).fetchone()
+                if legacy and legacy[0]:markdown += '\\n'+_legacy_markdown(legacy[0])
             con.execute("INSERT INTO work_note_v35_fts(page_id,block_id,text) VALUES(?,?,?)",
                         (page_id,"",pg["title"]+"\n"+markdown))
             for block in blocks:
@@ -864,12 +887,16 @@ def search(params,path=None):
             except (ValueError,KeyError):continue
             if row["indexed_revision"] != row["revision"] or row["indexed_status"] != "ok":
                 continue # Never serve stale content as fresh.
+            import work_notebook_v36 as v36
+            ev=con.execute(f'SELECT e.id,e.title,e.event_date,e.kind FROM {v36.TABLE} d JOIN work_note_events e ON e.id=d.event_id WHERE d.page_id=?',(row['page_id'],)).fetchone() if v36.ready(con) else None
+            if v36.ready(con) and con.execute(f'SELECT 1 FROM {v36.DRAFT} WHERE page_id=?',(row['page_id'],)).fetchone():continue
             matches.append({
+                **({'eventId':ev['id'],'eventDate':ev['event_date'],'eventType':ev['kind'],'recordType':'event'} if ev else {}),
                 "pageId":row["page_id"],"blockId":row["block_id"] or None,
                 "title":row["title"],"ownerId":row["owner_id"],"sectionId":row["section_id"],
                 "revision":row["revision"],"snippet":row["excerpt"],
                 "sourcePath":[{"id":i,"title":index.rows[i]["title"]} for i in chain],
-                "deepLink":"/app/n/"+row["owner_id"]+"/notes?page="+row["page_id"]+
+                "deepLink":"/app/n/"+row["owner_id"]+"/notes?"+("view=timeline&event="+ev["id"] if ev else "page="+row["page_id"])+
                     ("&block="+row["block_id"] if row["block_id"] else ""),
                 "freshness":"current","contentSha256":row["content_sha256"]})
             if len(matches)>=30:break

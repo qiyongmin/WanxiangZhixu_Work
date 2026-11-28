@@ -13,7 +13,7 @@ import { getVisualStyle, setVisualStyle } from '../src/lib/visualStyle';
 import { click, key, render } from './helpers';
 
 const selector = (root: HTMLElement) =>
-  root.querySelector<HTMLButtonElement>('button[aria-label^="界面布局"]')!;
+  root.querySelector<HTMLButtonElement>('button[aria-label^="Appearance"]')!;
 
 function shell() {
   return render(<AppShell
@@ -70,7 +70,7 @@ describe('KB_Work V4.0 dual UI layout', () => {
     try {
       expect(hasUnsavedDraft()).toBe(true);
       click(selector(root));
-      let choices = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'));
+      let choices = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')).filter(item=>item.textContent?.includes('布局 ·'));
       expect(choices.map((item) => item.getAttribute('aria-checked'))).toEqual(['true','false']);
       click(choices[1]!);
       expect(document.documentElement.dataset.uiLayout).toBe('precision');
@@ -81,7 +81,7 @@ describe('KB_Work V4.0 dual UI layout', () => {
       expect(main.scrollTop).toBe(120);
       expect(hasUnsavedDraft()).toBe(true);
       click(selector(root));
-      choices = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'));
+      choices = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')).filter(item=>item.textContent?.includes('布局 ·'));
       expect(choices.map((item) => item.getAttribute('aria-checked'))).toEqual(['false','true']);
       click(choices[0]!);
       expect(document.documentElement.hasAttribute('data-ui-layout')).toBe(false);
@@ -96,7 +96,8 @@ describe('KB_Work V4.0 dual UI layout', () => {
     const root = shell();
     click(selector(root));
     const choices = root.querySelectorAll<HTMLElement>('[role="menuitemradio"]');
-    expect(choices.length).toBe(2);
+    expect(choices.length).toBe(6);
+    choices[0]!.focus();
     key(choices[0]!, 'ArrowDown');
     expect(document.activeElement).toBe(choices[1]);
     key(root.querySelector('[role="menu"]')!, 'Escape');

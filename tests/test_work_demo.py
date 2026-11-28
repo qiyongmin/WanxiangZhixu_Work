@@ -29,7 +29,8 @@ class WorkDemoTests(unittest.TestCase):
             self.assertEqual(result['eventCount'], 1)
             with sqlite3.connect(db) as con:
                 self.assertEqual(con.execute('SELECT count(*) FROM records').fetchone()[0], 5)
-                self.assertEqual(con.execute('SELECT count(*) FROM work_note_pages').fetchone()[0], 1)
+                self.assertEqual(con.execute('SELECT count(*) FROM work_note_pages').fetchone()[0], 2)
+                self.assertEqual(con.execute('SELECT count(*) FROM work_note_v36_event_documents').fetchone()[0], 1)
                 self.assertEqual(con.execute('SELECT count(*) FROM work_note_events').fetchone()[0], 1)
                 self.assertEqual(con.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
             with self.assertRaises(work_demo.DemoRefused):

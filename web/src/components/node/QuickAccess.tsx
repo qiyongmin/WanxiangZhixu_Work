@@ -33,6 +33,7 @@ function localPath(value: string): boolean {
 }
 function validTarget(kind: ResourceLinkKind, value: string) {
   if (kind === 'folder') return localPath(value);
+  if(kind==='link'&&/^\/app\/n\/[\w%.-]+\/materials\?view=workspace&resource=res_[a-f0-9]{32}(?:&revision=[1-9][0-9]{0,8}|&package=1(?:&packageRevision=[1-9][0-9]{0,8})?)?$/.test(value))return true;
   try {
     if (/[\\<>\u0000-\u001f\u007f]/.test(value) || value !== value.trim()) return false;
     const url = new URL(value);
@@ -203,6 +204,7 @@ export function QuickAccess({ node, inherited = false }: { node: NodeDTO; inheri
   useEffect(() => { notifyDraftChange(); }, [dirty]);
 
   return (
+    <details className="compact-shortcuts"><summary><Icon name="folder" size={15}/> Quick Access</summary>
     <section className={inherited ? "l1-quick-access is-inherited" : "l1-quick-access"}
       aria-label={inherited ? "Inherited Quick Access" : "Quick Access"}>
       <div className="l1-shortcut-dock">
@@ -317,6 +319,6 @@ export function QuickAccess({ node, inherited = false }: { node: NodeDTO; inheri
         <button type="button" className="btn" aria-label="Dismiss Quick Access error"
           onClick={() => setError(null)}>×</button>
       </div> : null}
-    </section>
+    </section></details>
   );
 }

@@ -11,7 +11,7 @@ import { Breadcrumb } from './Breadcrumb';
 import { NodeHeader } from './NodeHeader';
 import { OverviewTab } from './OverviewTab';
 import { TasksTab } from '../tasks/TasksTab';
-import { MaterialsExplorerV3 as MaterialsTab } from '../materials/MaterialsExplorerV3';
+import { MaterialsWorkspaceV4 as MaterialsTab } from '../materials/MaterialsWorkspaceV4';
 import { NotesTab } from '../notes/NotesTab';
 import { ActivityTab } from './ActivityTab';
 import { FocusWorkspace, isFocusKind, isTerminalL3 } from './FocusWorkspace';
@@ -252,10 +252,10 @@ export function NodeDetail({ id, tab }: { id: string; tab: TabId }) {
         This bookmarked child is no longer available in this project. Showing the L1 Project Canvas.
         <button className="btn" type="button" onClick={()=>navigate(nodePath(id),{replace:true})}>Clear invalid child link</button>
       </div>:null}
-      <NodeHeader key={node.id} node={node} onDeleted={setDeleted} hideDescription={explorer} />
+      <NodeHeader key={node.id} node={node} onDeleted={setDeleted} quickAccess={explorer ? <QuickAccess node={node}/> : focus ? <InheritedAccess node={node} tree={tree.data}/> : null} hideDescription={explorer} />
       {focus ? <>
         <FocusLegacyTasksRedirect node={node} tab={tab}/>
-        <FocusWorkspace node={node} tab={tab} quickAccess={<InheritedAccess node={node} tree={tree.data}/>} />
+        <FocusWorkspace node={node} tab={tab} />
       </> : explorer ? (
         <InitiativeExplorer node={node} tab={tab} tree={tree.data}/>
       ) : (

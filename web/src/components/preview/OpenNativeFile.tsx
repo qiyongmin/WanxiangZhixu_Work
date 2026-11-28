@@ -4,7 +4,7 @@ import { describeError } from '../../lib/errors';
 import { Icon } from '../icons';
 
 /** Opens on the trusted Windows host, not on the remote browser's device. */
-export function OpenNativeFile({ fileId, name }: { fileId: string; name: string }) {
+export function OpenNativeFile({ fileId, name, expectedRevision }: { fileId: string; name: string; expectedRevision?: number }) {
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const open = async () => {
@@ -12,7 +12,7 @@ export function OpenNativeFile({ fileId, name }: { fileId: string; name: string 
     setBusy(true); setErrorText(null);
     try {
       await postBinary('/api/file-hub/open-native',
-        new Blob([JSON.stringify({ fileId })], { type: 'application/json' }),
+        new Blob([JSON.stringify({ fileId, ...(expectedRevision===undefined?{}:{expectedRevision}) })], { type: 'application/json' }),
         'application/json');
       // No persistent success popover: the button's hover tooltip already explains the action.
     } catch (error) {

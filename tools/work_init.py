@@ -117,6 +117,11 @@ def initialize(root: Path = ROOT) -> dict:
     structured = work_notebook_v35.migrate(path=db)
     if not structured['ready']:
         raise RuntimeError('Fresh Work clone Notes V3.5 initialization failed')
+    import work_notebook_v36
+    if not work_notebook_v36.migrate(path=db)['ready']:
+        raise RuntimeError('Fresh Work clone Notes V3.6 initialization failed')
+    import work_materials_v40
+    work_materials_v40.migrate(path=db)
     for collection in ("Projects", "General", "Shared"):
         (root / "library" / collection).mkdir(parents=True, exist_ok=True)
     for folder in ("content/file-hub", "content/work-hub/media", "content/work-hub/notes"):

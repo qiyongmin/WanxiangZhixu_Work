@@ -1,7 +1,8 @@
+import { Icon } from './components/icons';
 import { useEffect, type ReactNode } from 'react';
 import { AppShell } from './components/AppShell';
 import { isExplorerKind } from './components/node/InitiativeExplorer';
-import { BottomEntries, TopEntries } from './components/Entries';
+import { TopEntries } from './components/Entries';
 import { LeftTree, TreeHeader } from './components/LeftTree';
 import { MigrationGate } from './components/MigrationGate';
 import { NoticeHost } from './components/NoticeHost';
@@ -158,7 +159,7 @@ export function App() {
         ) : null}
         {!tree.data && tree.status !== 'error' ? <p className="muted tree-empty">{L.loading}</p> : null}
       </div>
-      <BottomEntries route={route} />
+
     </>
   );
 
@@ -167,7 +168,7 @@ export function App() {
       focus={focusContext || settingsContext || noRightPanel}
       fullWidthFocus={focusContext || settingsContext || noRightPanel}
       left={left}
-      toolbarExtra={<NotifyStatus />}
+      toolbarExtra={<><NotifyStatus /><AppLink to="/settings" className="btn btn-icon settings-entry" aria-label="Settings" title="Settings"><Icon name="settings"/></AppLink></>}
       overlays={
         <>
           <QuickAdd />

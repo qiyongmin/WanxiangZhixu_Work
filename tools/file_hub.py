@@ -72,6 +72,9 @@ def _db():
     con.execute("""CREATE TABLE IF NOT EXISTS links(
       file_id TEXT, target_type TEXT, target_id TEXT, relation TEXT DEFAULT 'related',
       PRIMARY KEY(file_id,target_type,target_id,relation))""")
+    con.execute("""CREATE TABLE IF NOT EXISTS resource_version_pins(
+      file_id TEXT NOT NULL, resource_id TEXT NOT NULL, revision INTEGER NOT NULL,
+      PRIMARY KEY(file_id,resource_id,revision))""")
     con.execute("""CREATE TABLE IF NOT EXISTS note_page_version_pins(
       file_id TEXT NOT NULL, page_id TEXT NOT NULL, ref_id TEXT NOT NULL,
       revision INTEGER NOT NULL, created REAL NOT NULL,
@@ -443,7 +446,8 @@ def content(fid,revision=None):
             if not path.is_file():raise Missing("File unavailable")
         else:
             if int(revision)==row["revision"] and not row["deleted"]:
-                path=_path(row["path"])
+                pinned=con.execute('SELECT 1 FROM resource_version_pins WHERE file_id=? AND revision=? LIMIT 1',(fid,int(revision))).fetchone()
+                path=_blob(row["sha"]) if pinned else _path(row["path"])
                 if not path.is_file():raise Missing("File unavailable")
             else:
                 v=con.execute("SELECT * FROM versions WHERE file_id=? AND revision=?",
@@ -652,7 +656,8 @@ def lifecycle(fid,revision,operation,confirm=False):
             links=con.execute("SELECT COUNT(*) FROM links WHERE file_id=?",(fid,)).fetchone()[0]
             notes=con.execute("SELECT 1 FROM links WHERE file_id=? AND target_type='note-page' LIMIT 1",(fid,)).fetchone()
             pinned=con.execute("SELECT 1 FROM note_page_version_pins WHERE file_id=? LIMIT 1",(fid,)).fetchone()
-            if notes or pinned:raise Conflict("File is referenced by a Notes Page or pinned history; unlink safely first")
+            resource_pin=con.execute("SELECT 1 FROM resource_version_pins WHERE file_id=? LIMIT 1",(fid,)).fetchone()
+            if notes or pinned or resource_pin:raise Conflict("File is referenced by a Notes Page or pinned history; unlink safely first")
             if operation=="trash":
                 if row["deleted"]:raise Conflict("Already trashed")
                 if links and not confirm:raise Conflict(f"File has {links} links; confirm affected links")
@@ -743,7 +748,8 @@ def lock_version(fid,revision,locked):
     with _lock:
         with _db() as con:
             if not locked and (con.execute('SELECT 1 FROM material_version_pins WHERE file_id=? AND revision=? LIMIT 1',(fid,int(revision))).fetchone()
-                    or con.execute('SELECT 1 FROM note_page_version_pins WHERE file_id=? AND revision=? LIMIT 1',(fid,int(revision))).fetchone()):
+                    or con.execute('SELECT 1 FROM note_page_version_pins WHERE file_id=? AND revision=? LIMIT 1',(fid,int(revision))).fetchone()
+                    or con.execute('SELECT 1 FROM resource_version_pins WHERE file_id=? AND revision=? LIMIT 1',(fid,int(revision))).fetchone()):
                 raise Conflict('Cannot unlock a Revision referenced by pinned evidence')
             n=con.execute("UPDATE versions SET locked=? WHERE file_id=? AND revision=?",
                           (int(bool(locked)),fid,int(revision))).rowcount
@@ -863,7 +869,8 @@ def remove_version(fid,old_revision):
             if (con.execute('SELECT 1 FROM material_version_pins WHERE file_id=? AND revision=? LIMIT 1',
                             (fid,int(old_revision))).fetchone() or
                 con.execute('SELECT 1 FROM note_page_version_pins WHERE file_id=? AND revision=? LIMIT 1',
-                            (fid,int(old_revision))).fetchone()):
+                            (fid,int(old_revision))).fetchone() or
+                con.execute('SELECT 1 FROM resource_version_pins WHERE file_id=? AND revision=? LIMIT 1',(fid,int(old_revision))).fetchone()):
                 raise Conflict('Historical Revision referenced by pinned evidence')
             con.execute("DELETE FROM versions WHERE file_id=? AND revision=?",(fid,int(old_revision)))
             _audit(con,fid,"version-pruned",{"revision":old_revision})

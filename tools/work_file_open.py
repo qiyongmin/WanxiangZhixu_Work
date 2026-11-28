@@ -27,7 +27,7 @@ NATIVE_OPEN_EXTENSIONS = frozenset({
     '.zip', '.7z', '.json', '.xml', '.yaml', '.yml',
 })
 
-def open_native(fid):
+def open_native(fid, expected_revision=None):
     """Open the canonical Work file through its Windows default file association."""
     if not isinstance(fid, str) or not FILE_ID.fullmatch(fid):
         raise ValueError('Invalid File Hub ID')
@@ -35,7 +35,20 @@ def open_native(fid):
         raise NotImplementedError('Windows desktop opening requires the trusted Windows/WSL host')
     if not shutil.which('powershell.exe') or not shutil.which('wslpath'):
         raise NotImplementedError('Windows desktop application integration unavailable')
-    source, _ = file_hub.content(fid)
+    if expected_revision is not None:
+        if type(expected_revision) is not int or expected_revision<1:
+            raise ValueError('Invalid expected revision')
+        # Do not open the latest original in place of pinned historical evidence.
+        # Historical blobs intentionally cannot be launched via the native route.
+        with file_hub._lock, file_hub._db() as con:
+            row=file_hub._file(fid,con)
+            if row['deleted'] or row['revision']!=expected_revision:
+                raise ValueError('Pinned revision is not the current original. Download the exact historical revision instead.')
+            source=file_hub._path(row['path'])
+            if not source.is_file() or file_hub._sha(source)!=row['sha']:
+                raise ValueError('Original changed on disk. Download the exact pinned revision after File Hub synchronization.')
+    else:
+        source, _ = file_hub.content(fid)
     root = file_hub.LIBRARY.resolve()
     if source.is_symlink() or not source.resolve().is_relative_to(root) or not source.is_file():
         raise ValueError('File is missing or outside Work library')

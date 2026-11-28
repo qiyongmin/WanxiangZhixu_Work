@@ -27,26 +27,9 @@ export function TopEntries({ route }: { route: Route }) {
     <nav className="entries entries-top" aria-label={L.entriesPrimaryLabel}>
       <ul>
         <Entry to="/" active={route.name === 'cockpit' || route.name === 'my-tasks'} label={L.entryCockpit} icon="cockpit" />
+        <Entry to="/resources" active={route.name === "resources"} label="AI Resources" icon="blocks" />
       </ul>
     </nav>
   );
 }
 
-/** Quiet footer group: Files, Agent access, Settings. */
-export function BottomEntries({ route }: { route: Route }) {
-  return (
-    <nav className="entries entries-bottom" aria-label={L.entriesFooterLabel}>
-      <ul>
-        <Entry to="/resources" active={route.name === 'resources'} label="AI Resources" icon="blocks" />
-        <Entry to="/files" active={route.name === 'files'} label={L.entryFileHub} icon="folder" />
-        <Entry to="/agent/access" active={route.name === 'agent-access' || route.name === 'agent'} label={L.entryAgentAccess} icon="plug" />
-        <Entry
-          to="/settings"
-          active={route.name === 'settings' || route.name === 'settings-sections' || route.name === 'settings-about'}
-          label={L.entrySettings}
-          icon="settings"
-        />
-      </ul>
-    </nav>
-  );
-}

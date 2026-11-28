@@ -24,6 +24,7 @@ export function SettingsPage(){
       <div><span className="settings-kicker">WORKSPACE PREFERENCES</span>
         <h1 id="page-title">{L.settingsTitle}</h1>
         <p className="muted">应用信息、外观与工作区设置，集中在一个页面。</p></div>
+      <nav className="settings-tools" aria-label="Workspace tools"><AppLink className="btn" to="/files"><Icon name="folder"/> Files</AppLink><AppLink className="btn" to="/agent/access"><Icon name="plug"/> Agent Access</AppLink></nav>
     </header>
     <section className="settings-about-card" aria-label="About">
       <div className="settings-section-kicker">ABOUT · 关于</div>

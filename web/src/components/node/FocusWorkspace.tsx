@@ -1,14 +1,13 @@
 import { useMemo, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { get } from '../../lib/api';
-import { addDays, isOverdue, localNow, localToday } from '../../lib/dates';
 import { nodePath, navigate, useAppPath } from '../../lib/router';
 import { useQuery } from '../../lib/queryCache';
 import { sanitizeHtml } from '../../lib/sanitize';
-import { type NotesView, type MaterialsView, type NodeDTO, type TabId, type TaskRow, type TasksView } from '../../lib/types';
+import { type NotesView, type MaterialsView, type NodeDTO, type TabId } from '../../lib/types';
 import { AppLink } from '../AppLink';
 import { Icon } from '../icons';
 import { previewTargetOf } from '../materials/MaterialsTab';
-import { MaterialsExplorerV3 as MaterialsTab } from '../materials/MaterialsExplorerV3';
+import { MaterialsWorkspaceV4 as MaterialsTab } from '../materials/MaterialsWorkspaceV4';
 import { NotesTab } from '../notes/NotesTab';
 import { PreviewContent, type PreviewTarget } from '../preview/PreviewDrawer';
 import { TasksTab } from '../tasks/TasksTab';
@@ -93,50 +92,6 @@ function WorkstreamBrief({ node }: { node: NodeDTO }) {
   );
 }
 
-function Attention({ node }: { node: NodeDTO }) {
-  const query = useQuery<TasksView>(`focus:tasks:${node.id}`, (signal) => get<TasksView>(
-    'tasks', { scope: 'node', id: node.id, direct: 0, now: localNow() }, { signal }));
-  const today = localToday();
-  const shortly = addDays(today, 7);
-  const tasks = query.data?.items ?? [];
-  const priorities = useMemo(() => tasks.filter((task) =>
-    task.status === 'Blocked' || task.status === 'Waiting' || isOverdue(task.dueDate, task.status, today) || (task.dueDate && task.dueDate >= today && task.dueDate <= shortly && task.status !== 'Done'),
-  ).sort((a, b) => {
-    const rank = (t: TaskRow) => t.status === 'Blocked' ? 0 : isOverdue(t.dueDate, t.status, today) ? 1 :
-      t.status === 'Waiting' ? 2 : 3;
-    return rank(a) - rank(b) || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.title.localeCompare(b.title);
-  }).slice(0, 8), [tasks, today, shortly]);
-  const summary = [
-    { label: 'Open', count: tasks.filter((t) => t.status !== 'Done').length },
-    { label: 'Blocked', count: tasks.filter((t) => t.status === 'Blocked').length },
-    { label: 'In progress', count: tasks.filter((t) => t.status === 'In Progress').length },
-    { label: 'Due soon', count: tasks.filter((t) => t.status !== 'Done' && t.dueDate && t.dueDate <= shortly).length },
-  ];
-  return (
-    <>
-      <section className="focus-metrics" aria-label="Workstream task status">
-        {summary.map((s) => (
-          <div key={s.label} className="focus-metric"><strong>{s.count}</strong><span>{s.label}</span></div>
-        ))}
-      </section>
-      <section className={priorities.length?'focus-attention has-attention':'focus-attention is-empty'} aria-label="Needs attention">
-        {query.status === 'error' ? <p className="error-text" role="alert">Could not load tasks. Try reloading.</p> :
-         priorities.length === 0 ? <details><summary>Needs attention · 0</summary><p className="muted">Nothing urgent.</p></details> :
-         <><div className="focus-section-head"><h2>Needs attention · {priorities.length}</h2>
-           <span className="muted">Blocked, Waiting, overdue and upcoming</span></div><ul className="focus-attention-list">
-           {priorities.map((task) => (
-             <li key={task.id} data-focus-task={task.id}>
-               <AppLink to={nodePath(task.id)} className="focus-attention-title">{task.title}</AppLink>
-               <span className="chip" data-status={task.status}>{task.status}</span>
-               {task.assignee ? <span className="muted">{task.assignee}</span> : null}
-               {task.dueDate ? <span className={isOverdue(task.dueDate, task.status, today) ? 'flag flag-overdue' : 'muted'}>{task.dueDate}</span> : null}
-             </li>
-           ))}
-         </ul></>}
-      </section>
-    </>
-  );
-}
 function SectionTitle({title,desc}:{title:string;desc?:string}) {
   return <div className="focus-section-head"><h2>{title}</h2>{desc ? <span className="muted">{desc}</span> : null}</div>;
 }
@@ -217,7 +172,6 @@ function FocusWorkstream({ node, tab, preview }: { node: NodeDTO; tab: TabId; pr
       {!preview && other === 'activity' ? <ActivityTab node={node}/> : null}
       {!preview && other === 'materials' ? <MaterialsTab node={node}/> : null}
       <div hidden={Boolean(preview) || other !== 'overview'}>
-          <Attention node={node}/>
           <section id="focus-workstream-tasks" aria-label="All Tasks">
             <SectionTitle title="All Tasks"/>
             <TasksTab node={node}/>
@@ -243,8 +197,7 @@ export function FocusWorkspace({ node, tab, quickAccess }: { node: NodeDTO; tab:
     <section className="focus-workspace" data-focus-kind={task ? 'task' : 'workstream'}
       data-terminal-l3={isTerminalL3(node) ? "true" : undefined}>
 
-      <FocusTabs node={node} tab={tab}/>
-      {quickAccess ? <div className="focus-shortcuts-row" aria-label="Inherited Quick Access shortcuts">{quickAccess}</div> : null}
+      <div className="workspace-tab-tools"><FocusTabs node={node} tab={tab}/>{quickAccess}</div>
       <div id="focus-tabpanel" role="tabpanel"
         aria-labelledby={tab==='activity'?undefined:`focus-tab-${isTerminalL3(node)&&(tab==='tasks'||tab==='overview')?'notes':tab==='tasks'?'overview':tab}`}
         aria-label={tab==='activity'?'Activity / Revision history':undefined} className="focus-tab-content">

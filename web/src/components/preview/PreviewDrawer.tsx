@@ -209,13 +209,13 @@ function LinkPreview({ target }: { target: Extract<PreviewTarget, { kind: 'link'
 
 /** Reusable preview body for central Focus Workspace and the legacy Drawer.
  * Both use the exact same sandboxed HTML / CSP / File Hub file URL rules. */
-export function PreviewContent({ target, inlineControls = true, initialMaximized = false }: {
-  target: PreviewTarget; inlineControls?: boolean; initialMaximized?: boolean;
+export function PreviewContent({ target, inlineControls = true, initialMaximized = false, resourceMode = false }: {
+  target: PreviewTarget; inlineControls?: boolean; initialMaximized?: boolean; resourceMode?: boolean;
 }) {
   const [maximized, setMaximized] = useState(initialMaximized);
   // Original HTML is best viewed with its interactions, in a sandboxed
   // opaque-origin frame and the existing restrictive File Hub CSP.
-  const [interactive, setInteractive] = useState(() => target.kind === 'file' && previewKind(target.name, target.size) === 'html');
+  const [interactive, setInteractive] = useState(() => !resourceMode && target.kind === 'file' && previewKind(target.name, target.size) === 'html');
   useEffect(() => {
     if (!maximized) return undefined;
     const onEscape = (event: KeyboardEvent) => {
@@ -264,7 +264,8 @@ export function PreviewContent({ target, inlineControls = true, initialMaximized
           src={fileUrl(target.fileId, 'inline') + historical} /> : null}
         {kind === 'image' ? <img className="preview-image" alt={target.name}
           src={fileUrl(target.fileId, 'inline') + historical}/> : null}
-        {kind !== 'pdf' && kind !== 'image' ? <p className="muted">Download the preserved historical original to inspect this exact evidence. The latest document is not substituted.</p> : null}
+        {resourceMode&&kind==='html'?<iframe key={'pinned-html-'+interactive} className="preview-frame" title={target.name} sandbox={interactive?'allow-scripts':''} referrerPolicy="no-referrer" src={fileUrl(target.fileId,interactive?'html':'safe-html')+historical}/>:null}
+        {kind !== 'pdf' && kind !== 'image' && !(resourceMode&&kind==='html') ? <p className="muted">Download the preserved historical original to inspect this exact evidence. The latest document is not substituted.</p> : null}
         <a className="btn" href={download}>Download pinned Revision {target.revision}</a>
       </section> : kind === 'extracted' ? <OfficePreview key={target.fileId} fileId={target.fileId} name={target.name}
         fallback={<FilePreview target={target} interactive={interactive}/>} /> :

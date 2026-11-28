@@ -432,6 +432,9 @@ def _undo_note(con, write, record):
                          (record['id'],write['ref'],write['ref'])).fetchone()
         if not page or page['archived_at'] or _sha(page['title'],page['html'])!=write['content_hash']:
             raise _modified()
+        # A migrated Journal body cannot be archived independently by a legacy Agent Undo.
+        import work_notebook_v36 as v36
+        v36.guard_body(con,page['id'])
         now=store._now()
         con.execute('UPDATE work_note_pages SET archived_at=?,revision=revision+1,updated_at=? WHERE id=?',
                     (now,now,page['id']))

@@ -11,8 +11,10 @@ import { TaskItem } from '@tiptap/extension-task-item';
 import { Highlight } from '@tiptap/extension-highlight';
 import { Placeholder } from '@tiptap/extension-placeholder';
 import DOMPurify from 'dompurify';
-import { get, getJson, postBinary } from '../../lib/api';
-import { checkImage, uploadNoteImage } from '../../lib/noteHtml';
+import { get, getJson, post, postBinary } from '../../lib/api';
+import { activateNoteLink, checkImage, uploadNoteImage } from '../../lib/noteHtml';
+import { ModalDialog } from '../ModalDialog';
+import { OpenNativeFile } from '../preview/OpenNativeFile';
 import { safeName } from '../../lib/fileHub';
 import { BORDER_COLORS, BORDER_STYLES, BORDER_WIDTHS, BORDER_SIDES,
   borderCellAttributes, isBorderToken, makeBorderToken, setTableBorders,
@@ -29,6 +31,8 @@ interface Props {
   onReady: (json: JSONContent) => void;
   onChange: (json: JSONContent) => void;
   toolbarTarget: HTMLElement | null;
+  onBusyChange?: (busy:boolean)=>void;
+  eventMode?:boolean;
 }
 type HeadingEntry = { id: string; level: number; title: string };
 type Attachment = { refId: string; fileId: string; name: string; kind: string; policy: string; pinnedRevision?: number };
@@ -193,6 +197,10 @@ const FileAttachment = Node.create({
       'data-kbw-attachment': 'true',
       'class': 'kbw-v35-attachment-node',
       'contenteditable': 'false',
+      'role': 'button',
+      'tabindex': '0',
+      'aria-label': 'Open attachment: '+name,
+      'title': 'Click to open; Alt-click to select for editing',
     }), kind + '  ' + name];
   },
 });
@@ -446,7 +454,7 @@ export function safeStructuredPaste(raw: string): string {
 }
 
 export function StructuredPageEditor({
-  pageId, nodeId, nodeKind, initialHtml, initialJson, targetBlockId, onReady, onChange, toolbarTarget,
+  pageId, nodeId, nodeKind, initialHtml, initialJson, targetBlockId, onReady, onChange, toolbarTarget, onBusyChange, eventMode=false,
 }: Props) {
   const [error, setError] = useState('');
   const [editorReady,setEditorReady]=useState(false);
@@ -458,6 +466,7 @@ export function StructuredPageEditor({
   const [outline, setOutline] = useState<HeadingEntry[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [busy, setBusy] = useState(false);
+  useEffect(()=>{onBusyChange?.(busy);},[busy,onBusyChange]);
   const [uploadStatus, setUploadStatus] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [tableActive, setTableActive] = useState(false);
@@ -473,8 +482,16 @@ export function StructuredPageEditor({
   const [bubble, setBubble] = useState<{x:number;y:number}|null>(null);
   const [selectedImage, setSelectedImage] = useState(false);
   const [pagePickerOpen, setPagePickerOpen] = useState(false);
-  const [pageOptions,setPageOptions] = useState<{id:string;ownerId:string;sectionId:string;title:string}[]>([]);
+  const [pageOptions,setPageOptions] = useState<{id:string;ownerId:string;sectionId:string;title:string;path?:{id:string;title:string}[]}[]>([]);
+  const [pageSearch,setPageSearch]=useState('');
+  const [resourcePicker,setResourcePicker]=useState(false);
+  const [resourceOptions,setResourceOptions]=useState<{id:string;title:string;ownerId:string;revision:number;pinned:boolean}[]>([]);
+  const [resourceSearch,setResourceSearch]=useState('');
+  const [resourcePinned,setResourcePinned]=useState(false);
+  const [openAttachment,setOpenAttachment]=useState<Attachment|null>(null);
   const [mailPreview,setMailPreview] = useState<{status:string;subject?:string;from?:string;date?:string;body?:string;reason?:string}|null>(null);
+  const attachmentRequest=useRef(0);
+  const closeAttachment=()=>{attachmentRequest.current++;setOpenAttachment(null);setMailPreview(null);};
   const imgInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   // Remember the Page cursor before the native file picker removes focus.
@@ -730,8 +747,14 @@ export function StructuredPageEditor({
   const attachPageOptions=async()=>{
     setPagePickerOpen(true);setError('');
     try{
-      const result=await get<{items:typeof pageOptions}>('notebook-v35-page-options',{id:nodeId});
-      setPageOptions(result.items);
+      setPageSearch('');
+      if(eventMode){
+        const result=await get<{items:{id:string;owner_id:string;section_id:string;section_title:string;title:string;sourcePath:{id:string;title:string}[]}[]}>('notebook-v36-reference-tree',{id:nodeId});
+        setPageOptions(result.items.map(p=>({id:p.id,ownerId:p.owner_id,sectionId:p.section_id,title:p.title,path:[...p.sourcePath,{id:p.section_id,title:p.section_title}]})));
+      }else{
+        const result=await get<{items:typeof pageOptions}>('notebook-v35-page-options',{id:nodeId});
+        setPageOptions(result.items);
+      }
     }catch(e){setError(e instanceof Error?e.message:'Cannot load Page options');}
   };
   const linkPage=(page:{id:string;ownerId:string;sectionId:string;title:string})=>{
@@ -742,10 +765,43 @@ export function StructuredPageEditor({
     else editor.chain().focus().insertContent('<a href="'+href+'">'+page.title.replace(/[<>&]/g,'')+'</a>').run();
     setPagePickerOpen(false);
   };
-  const previewEmail=async(item:Attachment)=>{
-    setError('');setMailPreview(null);
-    try{setMailPreview(await get('notebook-v35-email-preview',{id:nodeId,page:pageId,fileId:item.fileId}));}
-    catch(e){setError(e instanceof Error?e.message:'Unable to preview email');}
+  const openResourcePicker=async()=>{
+    setResourcePicker(true);setResourceSearch('');setError('');
+    try{const data=await get<{items:typeof resourceOptions}>('materials-v40-note-options',{id:nodeId},{timeoutMs:15000});setResourceOptions(data.items);}
+    catch(e){setError(e instanceof Error?e.message:'Resource list unavailable');}
+  };
+  const linkResource=async(item:typeof resourceOptions[number])=>{
+    if(!editor)return;
+    try{
+      const pinned=resourcePinned||item.pinned;
+      if(pinned)await post('materials-v40-pin',{id:item.ownerId,resource:item.id,revision:item.revision});
+      const href='/app/n/'+encodeURIComponent(item.ownerId)+'/materials?view=workspace&resource='+encodeURIComponent(item.id)+(pinned?'&revision='+item.revision:'');
+      if(!editor.state.selection.empty)editor.chain().focus().setLink({href}).run();
+      else editor.chain().focus().insertContent({type:'text',text:item.title+(pinned?' · Rev '+item.revision:''),marks:[{type:'link',attrs:{href}}]}).run();
+      setResourcePicker(false);
+    }catch(e){setError(e instanceof Error?e.message:'Resource link unavailable');}
+  };
+  const previewAttachment=async(item:Attachment)=>{
+    const request=++attachmentRequest.current;
+    setOpenAttachment(item);setMailPreview(null);
+    if(item.kind!=='email')return;
+    try{
+      const preview=await get<NonNullable<typeof mailPreview>>('notebook-v35-email-preview',{id:nodeId,page:pageId,fileId:item.fileId,refId:item.refId});
+      if(request===attachmentRequest.current)setMailPreview(preview);
+    }catch(e){
+      if(request===attachmentRequest.current)setMailPreview({status:'unavailable',reason:e instanceof Error?e.message:'Unable to preview email'});
+    }
+  };
+  const activateInline=(target:EventTarget|null)=>{
+    if(!editor||!(target instanceof Element)||!editor.view.dom.contains(target))return false;
+    const card=target.closest('[data-kbw-attachment]');
+    if(card){
+      const item=collectAttachments(editor.getJSON()).find(a=>a.refId===card.getAttribute('refid'));
+      if(item)void previewAttachment(item);
+      else setError('Attachment reference unavailable. Check Files for the preserved original.');
+      return true;
+    }
+    return activateNoteLink(target);
   };
   const insertFromSlash=(run:()=>void)=>{
     if(editor){const s=editor.state.selection;
@@ -952,6 +1008,7 @@ export function StructuredPageEditor({
       <button type="button" onMouseDown={e=>e.preventDefault()} onClick={openAttachmentChooser}>Upload Attachment</button>
       <button type="button" onClick={()=>void attachExisting()}>Attach Existing</button>
       <button type="button" onClick={()=>void attachPageOptions()}>Link Another Page</button>
+      <button type="button" onClick={()=>void openResourcePicker()}>Link Material Resource</button>
       <button type="button" onClick={()=>void pastePlain()}>Paste as Plain Text</button>
       <button type="button" onClick={()=>editor?.chain().focus().setHorizontalRule().run()}>Divider</button>
     </div>:null}
@@ -1008,8 +1065,23 @@ export function StructuredPageEditor({
     {pagePickerOpen?<div className="kbw-v35-file-picker" role="dialog" aria-label="Link a Page">
       <strong>Link Page · Same Project</strong>
       <button type="button" onClick={()=>setPagePickerOpen(false)} aria-label="Close Page picker">✕</button>
-      {pageOptions.map(page=><button type="button" key={page.id} onClick={()=>linkPage(page)}>{page.title}</button>)}
+      {eventMode?<><input type="search" aria-label="Search Page tree" placeholder="Search titles and paths…" value={pageSearch} onChange={e=>setPageSearch(e.target.value)}/>
+        {(()=>{type Opt=typeof pageOptions[number];const items=pageOptions.filter(p=>[...(p.path??[]).map(x=>x.title),p.title].join(' / ').toLowerCase().includes(pageSearch.toLowerCase()));
+          const render=(rows:Opt[],depth:number):React.ReactNode=>{
+            const groups=new Map<string,{title:string;rows:Opt[]}>();
+            const leaves=rows.filter(p=>!(p.path??[])[depth]);
+            for(const p of rows){const branch=p.path?.[depth];if(!branch)continue;if(!groups.has(branch.id))groups.set(branch.id,{title:branch.title,rows:[]});groups.get(branch.id)!.rows.push(p);}
+            return <div className="kbw-journal-tree-branch">{Array.from(groups.entries()).map(([id,g])=><details key={id} open={pageSearch||depth===0?true:undefined}><summary>{g.title}</summary>{render(g.rows,depth+1)}</details>)}{leaves.map(p=><button type="button" key={p.id} onClick={()=>linkPage(p)}>{p.title}</button>)}</div>;
+          };return render(items,0);})()}</>:pageOptions.map(page=><button type="button" key={page.id} onClick={()=>linkPage(page)}>{page.title}</button>)}
       {!pageOptions.length?<span>No other Pages found.</span>:null}
+    </div>:null}
+    {resourcePicker?<div className="kbw-v35-file-picker" role="dialog" aria-label="Link Material Resource">
+      <strong>Living Resources · Same Project</strong>
+      <button type="button" onClick={()=>setResourcePicker(false)} aria-label="Close Resource picker">✕</button>
+      <input type="search" aria-label="Search Material Resources" placeholder="Search registered HTML…" value={resourceSearch} onChange={e=>setResourceSearch(e.target.value)}/>
+      <label><input type="checkbox" checked={resourcePinned} onChange={e=>setResourcePinned(e.target.checked)}/> Pin exact revision</label>
+      {resourceOptions.filter(r=>r.title.toLowerCase().includes(resourceSearch.toLowerCase())).map(r=><button type="button" key={r.id} onClick={()=>void linkResource(r)}>{r.title} · Rev {r.revision}</button>)}
+      {!resourceOptions.length?<span>No registered resources in this project.</span>:null}
     </div>:null}
     {filePickerOpen?<div className="kbw-v35-file-picker" role="dialog" aria-label="Attach existing File Hub item">
       <strong>Files associated with this Work level + recoverable pending uploads</strong>
@@ -1044,6 +1116,8 @@ export function StructuredPageEditor({
       }}>Caption</button>
     </div>:null}
     <div className="kbw-v35-canvas-wrap"
+      onClickCapture={event=>{if(!event.altKey&&activateInline(event.target)){event.preventDefault();event.stopPropagation();}}}
+      onKeyDownCapture={event=>{if((event.key==='Enter'||event.key===' ')&&event.target instanceof Element&&event.target.closest('[data-kbw-attachment],a[href]')&&activateInline(event.target)){event.preventDefault();event.stopPropagation();}}}
       onPointerMove={handleRowBorderHover}
       onPointerLeave={()=>{rowHoverRef.current?.classList.remove('kbw-v35-row-edge');rowHoverRef.current=null;}}
       onPointerDownCapture={handleRowResizeStart}
@@ -1068,9 +1142,11 @@ export function StructuredPageEditor({
       </div>:null}
       {bubble?<div className="kbw-v35-bubble" role="toolbar" aria-label="Selected text formatting"
         style={{left:bubble.x,top:bubble.y}}>
-        <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>editor?.chain().focus().toggleBold().run()}>B</button>
-        <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>editor?.chain().focus().toggleItalic().run()}>I</button>
-        <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>editor?.chain().focus().toggleHighlight().run()}>◐</button>
+        {actions.filter(action=>['Bold','Italic','Highlight','Bullet List','Link'].includes(action.label)).map(action=>
+          <button key={action.label} type="button" aria-label={action.label} title={action.label}
+            onMouseDown={event=>event.preventDefault()} onClick={action.run}>
+            {({Bold:'B',Italic:'I',Highlight:'◐','Bullet List':'• ≡',Link:'↗'})[action.label]}
+          </button>)}
       </div>:null}
     </div>
     {attachmentOpen?<div className="kbw-v35-attachments" aria-label="Page attachments">
@@ -1078,18 +1154,25 @@ export function StructuredPageEditor({
       {attachments.map(item=><div className="kbw-v35-attachment-row" key={item.refId}>
         <span>{item.kind==='email'?'✉':'▣'} {item.name}</span>
         <span className="muted">{item.policy==='pinned'?'Pinned Rev '+item.pinnedRevision:'Latest'}</span>
-        {item.kind==='email'?<button type="button" onClick={()=>void previewEmail(item)}>Preview</button>:null}
-        <a href={fileUrl(item.fileId,item.pinnedRevision)} target="_blank"
+        <button type="button" onClick={()=>void previewAttachment(item)}>Open</button>
+        <a href={fileUrl(item.fileId,item.policy==='pinned'?item.pinnedRevision:undefined)} target="_blank"
           rel="noopener noreferrer">Download</a>
       </div>)}
     </div>:null}
-    {mailPreview?<div className="kbw-v35-mail-preview" role="region" aria-label="Safe email preview">
-      <button type="button" onClick={()=>setMailPreview(null)} aria-label="Close email preview">✕</button>
-      {mailPreview.status==='preview'?<>
-        <strong>{mailPreview.subject||'Untitled email'}</strong>
-        <small>From: {mailPreview.from||'Unknown'} · {mailPreview.date||'No date'}</small>
-        <pre>{mailPreview.body||'(No plain-text body)'}</pre>
-      </>:<span>{mailPreview.reason||'No safe preview available. Download the original file.'}</span>}
-    </div>:null}
+    {openAttachment?<ModalDialog portal label={'Open attachment: '+openAttachment.name} className="kbw-note-attachment-dialog" onClose={closeAttachment}>
+      <div className="kbw-note-attachment-head"><strong>{openAttachment.name}</strong><button type="button" className="btn" data-autofocus onClick={closeAttachment} aria-label="Close attachment">×</button></div>
+      <p className="muted">{openAttachment.policy==='pinned'?'Pinned Revision '+openAttachment.pinnedRevision:'Latest version'}</p>
+      <div className="kbw-note-attachment-actions">
+        <OpenNativeFile fileId={openAttachment.fileId} name={openAttachment.name} expectedRevision={openAttachment.policy==='pinned'?openAttachment.pinnedRevision:undefined}/>
+        <a className="btn" href={fileUrl(openAttachment.fileId,openAttachment.policy==='pinned'?openAttachment.pinnedRevision:undefined)} download={openAttachment.name}>Download original</a>
+      </div>
+      {openAttachment.kind==='email'?<div className="kbw-note-email-preview" role="region" aria-label="Safe email preview">
+        {!mailPreview?<p role="status">Loading email preview…</p>:mailPreview.status==='preview'?<>
+          <strong>{mailPreview.subject||'Untitled email'}</strong>
+          <small>From: {mailPreview.from||'Unknown'} · {mailPreview.date||'No date'}</small>
+          <pre>{mailPreview.body||'(No plain-text body)'}</pre>
+        </>:<p>{/\.msg$/i.test(openAttachment.name)?'Outlook MSG: use Windows Open to read the original in Outlook, or download this exact revision.':mailPreview.reason||'No safe preview available. Download the original file.'}</p>}
+      </div>:null}
+    </ModalDialog>:null}
   </section>;
 }

@@ -40,6 +40,7 @@ interface Conflict {
 }
 
 interface Props {
+  quickAccess?: import("react").ReactNode;
   node: NodeDTO;
   /** 删除成功后由上层展示「已删除 / 恢复」。 */
   onDeleted: (node: NodeDTO) => void;
@@ -53,7 +54,7 @@ const FIELD_LABELS: Record<FieldDiff['field'], string> = {
 };
 
 /** 标题区：标题、Status、编辑表单、冲突处理与归档/删除。结构对所有节点类型一致。 */
-export function NodeHeader({ node, onDeleted, hideDescription = false }: Props) {
+export function NodeHeader({ node, onDeleted, quickAccess, hideDescription = false }: Props) {
   const announce = useAnnounce();
   const uid = useId();
   const [editing, setEditing] = useState(false);
@@ -210,25 +211,16 @@ export function NodeHeader({ node, onDeleted, hideDescription = false }: Props) 
         <h1 id="page-title" className="node-title">
           {node.title}
         </h1>
-        <InlineProperties key={node.id} node={node}/>
         <span className="muted node-kind">{node.displayKind}</span>
         {(node.unconfirmed as unknown as UnconfirmedWrite[])
           .filter((item) => item.op === 'add_task')
           .map((item) => (
             <UnconfirmedControls key={item.writeId} writeId={item.writeId} subject={node.title} />
           ))}
+        <InlineProperties key={node.id} node={node}/>
         {!editing ? (
           <span className="node-actions">
-            {canAddChild ? <button
-              type="button"
-              className={node.depth === 2 ? 'btn node-new-task-action' : 'btn btn-icon'}
-              aria-label={childLabel}
-              title={node.depth===2 ? 'Create a new Task in this Workstream' : childLabel}
-              onClick={() => openChildAdd(node.id, node.kind)}
-            >
-              <Icon name="plus" size={16}/>
-              {node.depth===2 ? <span>New Task</span> : null}
-            </button> : null}
+            {quickAccess}
             <IconMenu
               label={L.nodeActions}
               icon={node.depth===2||node.depth===3?'settings':'more'}
@@ -237,7 +229,7 @@ export function NodeHeader({ node, onDeleted, hideDescription = false }: Props) 
               triggerId={`${uid}-more`}
               items={[
                 { key: 'edit', label: L.edit, icon: 'edit', onSelect: startEdit },
-                ...(node.depth<=3 ?
+                ...(node.depth>=2 && node.depth<=3 ?
                   [{key:'additional-details',label:'Additional Details',icon:'settings' as const,onSelect:()=>setDetailsOpen(true)}] : []),
                 ...((node.depth===2||node.depth===3)&&['workstream','campaign','task','action'].includes(node.kind) ?
                   [{key:'activity',label:'Activity / Revision history',icon:'history' as const,
@@ -251,6 +243,10 @@ export function NodeHeader({ node, onDeleted, hideDescription = false }: Props) 
               {node.depth===2||node.depth===3 ? <><span className="node-action-menu-label">Actions</span>
                 <Icon name="chevron-down" size={13}/></> : null}
             </IconMenu>
+            {canAddChild ? <button type="button" className={node.depth === 2 ? 'btn node-new-task-action' : 'btn btn-icon'}
+              aria-label={childLabel} title={node.depth===2 ? 'Create a new Task in this Workstream' : childLabel}
+              onClick={() => openChildAdd(node.id, node.kind)}><Icon name="plus" size={16}/>
+              {node.depth===2 ? <span>New Task</span> : null}</button> : null}
           </span>
         ) : null}
       </div>

@@ -56,6 +56,7 @@ import './styles/resources-hub-v1.css';
 import './styles/prompt-notebook-v2.css';
 import './styles/resources-workspaces-v2.css';
 import './styles/agent-journal-v2.css';
+import './styles/workbench-finish.css';
 
 initTheme();
 initVisualStyle();

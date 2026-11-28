@@ -41,6 +41,7 @@ import work_material_storage
 import work_provider_vault
 import work_portal_protocol
 import work_resource_api
+import work_resource_preview
 import work_resources
 
 if hasattr(sys.stdout, 'reconfigure'):
@@ -369,9 +370,12 @@ class VideoRangeHandler(http.server.SimpleHTTPRequestHandler):
             if not 0<length<=256 or self.headers.get('Content-Type','').split(';',1)[0]!='application/json':
                 raise ValueError('Invalid reveal request')
             request=json.loads(self.rfile.read(length))
-            if not isinstance(request,dict) or set(request)!={'fileId'}:
-                raise ValueError('Expected stable File ID only')
-            result=(work_file_open.open_native(request['fileId']) if native
+            if not isinstance(request,dict) or set(request) not in ([{'fileId'},{'fileId','expectedRevision'}] if native else [{'fileId'}]):
+                raise ValueError('Expected stable File ID and optional native-open revision')
+            if 'expectedRevision' in request and (type(request['expectedRevision']) is not int or request['expectedRevision']<1):
+                raise ValueError('Invalid expected revision')
+            result=(work_file_open.open_native(request['fileId'],request['expectedRevision']) if native and 'expectedRevision' in request
+                    else work_file_open.open_native(request['fileId']) if native
                     else work_file_open.reveal(request['fileId']))
             self._send_json(200,{'ok':True,'data':result})
         except NotImplementedError as exc:
@@ -711,6 +715,25 @@ class VideoRangeHandler(http.server.SimpleHTTPRequestHandler):
             return
         if request_path == '/api/resources/v1':
             self.work_resources_get(parsed.query)
+            return
+        if request_path == '/api/work-hub/resource-preview':
+            if not self._work_hub_local():
+                self._send_json(403,{'ok':False,'error':'Localhost only'},nosniff=True);return
+            try:
+                params={k:vs[0] for k,vs in parse_qs(parsed.query).items()}
+                payload=work_resource_preview.preview(params,Path(work_hub_store.DB_PATH))
+                self.send_response(200)
+                self.send_header('Content-Type','text/html; charset=utf-8')
+                self.send_header('Content-Security-Policy',work_resource_preview.POLICY if params.get('interactive')=='1' else work_resource_preview.STATIC_POLICY)
+                self.send_header('X-Content-Type-Options','nosniff')
+                self.send_header('Referrer-Policy','no-referrer')
+                self.send_header('Cache-Control','private, no-store')
+                self.send_header('Content-Length',str(len(payload)))
+                self.end_headers();self.wfile.write(payload)
+            except work_hub_nodes.NodeError as exc:
+                self._send_json(exc.status,exc.payload(),nosniff=True)
+            except (ValueError,OSError,sqlite3.Error,file_hub.Missing,file_hub.Conflict):
+                self._send_json(409,{'ok':False,'error':'Resource preview unavailable'},nosniff=True)
             return
         if request_path == '/api/file-hub/bulk-download':
             self.file_bulk_download_get(parse_qs(parsed.query))

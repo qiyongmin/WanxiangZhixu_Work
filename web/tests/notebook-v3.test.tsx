@@ -96,7 +96,7 @@ describe('Notes V3 · Notebook cutover',()=>{
   expect(c.querySelector('.notebook-v34-topline .notebook-section-actions')).toBeNull();
   expect(c.querySelector('button[aria-label="New Page"]')).toBeNull();
   const utilities=c.querySelector('.notebook-v34-topline .notebook-top-utilities')!;
-  expect(utilities.querySelector('button[aria-label="Quick Capture"]')?.textContent).toContain('Quick Capture');
+  expect(utilities.querySelector('button[aria-label="记入 Journal"]')?.textContent).toContain('记入 Journal');
   expect(utilities.querySelectorAll('button')).toHaveLength(1);
   click(manage);
   expect(head.querySelector('.notebook-section-menu')?.textContent).toContain('Rename Section');
@@ -199,7 +199,7 @@ describe('Notes V3 · Notebook cutover',()=>{
   const server=mock();window.history.replaceState(null,'','/app/n/ws/notes');
   vi.spyOn(window,'prompt').mockReturnValue('Meeting checkpoint');
   const c=render(<NotesTab node={owner} focused/>);await flush(12);
-  click(c.querySelector<HTMLButtonElement>('button[aria-label="Quick Capture"]')!);
+  click(c.querySelector<HTMLButtonElement>('button[aria-label="记入 Journal"]')!);
   await flush(12);
   expect(server.posts.some(p=>p.action==='notebook-quick-capture' && p.id==='ws' &&
     p.title==='Meeting checkpoint' && /^\d{4}-\d{2}-\d{2}$/.test(String(p.eventDate)))).toBe(true);

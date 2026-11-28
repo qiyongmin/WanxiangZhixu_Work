@@ -59,6 +59,8 @@ def validate_resource_links(entries):
         if kind == "folder":
             if not valid_folder(target):
                 raise ValueError("Folder path must be an absolute local Windows or WSL path")
+        elif kind=='link' and re.fullmatch(r'/app/n/[A-Za-z0-9_%.-]+/materials\?view=workspace&resource=res_[a-f0-9]{32}(?:&revision=[1-9][0-9]{0,8}|&package=1(?:&packageRevision=[1-9][0-9]{0,8})?)?',target):
+            pass # Stable same-origin Resource link; the resource endpoint enforces scope.
         else:
             if target.strip() != target or any(ord(ch) < 32 for ch in target) or any(ch in '<>\\' for ch in target):
                 raise ValueError("Invalid web link")

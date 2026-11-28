@@ -343,6 +343,10 @@ class NotesV35(common.V2Base):
                 self.assertEqual(preview['status'],'preview')
                 self.assertEqual(preview['subject'],'Project Update')
                 self.assertIn('reuse',preview['body'])
+                exact=v35.email_preview({'id':'ws','page':p['id'],'fileId':fid,'refId':'ref_mail12345'},path=self.db)
+                self.assertEqual(exact['revision'],1)
+                with self.assertRaises(nodes.NodeError):
+                    v35.email_preview({'id':'ws','page':p['id'],'fileId':fid,'refId':'ref_other12345'},path=self.db)
                 with self.assertRaises(file_hub.Conflict):
                     file_hub.lifecycle(fid,1,'trash',confirm=True)
                 with file_hub._db() as con:

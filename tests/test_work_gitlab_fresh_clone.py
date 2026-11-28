@@ -55,7 +55,8 @@ class CleanWorkGitClone(unittest.TestCase):
                 "WORKSPACE_KIND", "README.md", "AGENTS.template.md",
                 "tools/work_server.py", "tools/work_init.py",
                 "tools/work_hub_store.py", "tools/work_hub_sections.py",
-                "tools/work_hub_schema.py", "tools/project_skills.py",
+                "tools/work_hub_schema.py", "tools/project_skills.py", "tools/work_notebook_v36.py",
+                "web/src/components/notes/JournalWorkspace.tsx", "tests/test_work_notebook_v36.py",
                 "web/index.html", "web/public/wanxiang-work.svg",
                 "web/src/main.tsx", "tests/work_empty_clone.browser.cjs",
             ):
@@ -147,7 +148,8 @@ class CleanWorkGitClone(unittest.TestCase):
             import sqlite3
             with sqlite3.connect(clone / 'content/work-hub/work.sqlite3') as con:
                 self.assertEqual(con.execute('SELECT count(*) FROM records').fetchone()[0], 5)
-                self.assertEqual(con.execute('SELECT count(*) FROM work_note_pages').fetchone()[0], 1)
+                self.assertEqual(con.execute('SELECT count(*) FROM work_note_pages').fetchone()[0], 2)
+                self.assertEqual(con.execute('SELECT count(*) FROM work_note_v36_event_documents').fetchone()[0], 1)
             print("PASS source-only empty Work Git clone:",
                   len(selected), "tracked files; zero records and four Sections; opt-in fake demo")
 

@@ -19,6 +19,8 @@ import { PreviewContent } from '../preview/PreviewDrawer';
 import { MaterialFormatIcon, materialFormatOf } from './MaterialFormatIcon';
 import { materialGroups } from './MaterialsTab';
 
+import { FileTile, MaterialLightbox } from './MaterialLightbox';
+
 type PanelTab = 'preview' | 'details' | 'history' | 'links';
 type GroupList = ReturnType<typeof materialGroups>;
 type Entry = GroupList[number]['entries'][number];
@@ -53,6 +55,8 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
   const path = useAppPath();
   const requestedPreview = new URLSearchParams(path.split('?')[1] ?? '').get('preview');
   const [search, setSearch] = useState('');
+  const [gallery,setGallery]=useState(true);
+  const [lightbox,setLightbox]=useState<{key:string;origin:HTMLElement}|null>(null);
   const [stableSearch, setStableSearch] = useState('');
   const [format, setFormat] = useState('');
   const [source, setSource] = useState('');
@@ -95,7 +99,7 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
   const workspaceRef = useRef<HTMLDivElement>(null);
   const [listWidth, setListWidth] = useState<number>(() => {
     const parsed = Number(localStorage.getItem('kbw:materials:v3:list-width'));
-    return parsed >= 12 && parsed <= 85 ? parsed : 55;
+    return parsed >= 12 && parsed <= 85 ? Math.min(parsed,28) : 22;
   });
   const listWidthRef = useRef(listWidth);
   const resizing = useRef(false);
@@ -154,6 +158,66 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
   const pages = useMemo(() => query.data ? [query.data, ...extra] : [], [query.data, extra]);
   const data = useMemo(() => combine(pages), [pages]);
   const groups = useMemo(() => materialGroups(node, data), [node, data]);
+  const [grouping,setGrouping] = useState('level');
+  const [orderVersion,setOrderVersion] = useState(0);
+  const dragged = useRef('');
+  const owners = new Map(groups.flatMap(group=>group.entries.map(entry=>[entry.key,group] as const)));
+  const orderKey = 'kbw:materials:order:'+node.id+':'+grouping+':'+sort;
+  const sections = useMemo(()=>{
+    const buckets = new Map<string,GroupList[number]>();
+    for (const owner of groups) {
+      if (grouping==='level') { buckets.set(owner.key,{...owner,entries:[...owner.entries]}); continue; }
+      for (const entry of owner.entries) {
+        const stamp=entry.fileUpdatedAt;
+        const label=grouping==='type' ? (entry.material?.format || entry.fileName.match(/\.([^.]+)$/)?.[1] || '其他').toUpperCase()
+          : stamp ? new Date(stamp<1e12?stamp*1000:stamp).toLocaleDateString('sv-SE') : '修改日期未知';
+        const key=grouping+':'+label;
+        const section=buckets.get(key) ?? {...owner,key,title:label,sourceId:undefined,inherited:false,entries:[]};
+        section.entries.push(entry);
+        buckets.set(key,section);
+      }
+    }
+    const sections=[...buckets.values()];
+    if(grouping==='date') sections.sort((a,b)=>a.title==='修改日期未知'?1:b.title==='修改日期未知'?-1:b.title.localeCompare(a.title));
+    if(grouping==='type') sections.sort((a,b)=>a.title.localeCompare(b.title));
+    for(const section of sections){
+      try {
+        const keys:string[]=JSON.parse(localStorage.getItem(orderKey+':'+section.key) || '[]');
+        const rank=new Map(keys.map((key,i)=>[key,i]));
+        section.entries.sort((a,b)=>(rank.get(a.key)??Infinity)-(rank.get(b.key)??Infinity));
+      } catch { /* Storage is optional. */ }
+    }
+    return sections;
+  },[groups,grouping,orderKey,orderVersion]);
+  function reorder(section:GroupList[number],from:string,to:string){
+    const keys=section.entries.map(entry=>entry.key);
+    if(from===to || !keys.includes(from) || !keys.includes(to)) return;
+    const dest=keys.indexOf(to);
+    keys.splice(keys.indexOf(from),1);
+    keys.splice(dest,0,from);
+    const storage=orderKey+':'+section.key;
+    try {
+      const previous:string[]=JSON.parse(localStorage.getItem(storage) || '[]');
+      const visible=new Set(keys);
+      let cursor=0;
+      const merged=previous.map(key=>visible.has(key)?keys[cursor++]!:key);
+      localStorage.setItem(storage,JSON.stringify([...merged,...keys.slice(cursor)]));
+      setOrderVersion(v=>v+1);
+    } catch {setError('无法保存文件顺序');}
+  }
+  async function trashFile(entry:Entry){
+    if(!entry.fileId || entry.fileRevision==null || !window.confirm('将「'+entry.title+'」的原文件移入回收站？所有引用处都会受影响，可从 Files 回收站恢复。')) return;
+    setBusy(true);
+    try {await postFileHub({action:'trash',id:entry.fileId,revision:entry.fileRevision,confirm:true});setExtra([]);reload();setInfo('原文件已移入回收站');}
+    catch(failure){setError(describeError(failure));}
+    finally{setBusy(false);}
+  }
+  function groupIsOpen(group: GroupList[number]) {
+    if (stableSearch) return true;
+    if (collapsed[group.key] !== undefined) return !collapsed[group.key];
+    return !group.inherited || (group.level === node.depth-1 && group.entries.length<=5);
+  }
+  const galleryItems = sections.filter(groupIsOpen).flatMap(group=>group.entries);
   const all = groups.flatMap(g => g.entries.map(entry => ({entry, inherited:g.inherited})));
   const selected: Chosen | undefined = all.find(row => row.entry.key === selectedKey)
     ?? (requestedPreview ? all.find(row => row.entry.fileId === requestedPreview
@@ -373,19 +437,21 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
       {data.lineage.map((p,i)=><span key={p.id}>{i?' › ':''}<AppLink to={nodePath(p.id,'materials')}>{p.title}</AppLink></span>)}
     </nav>:null}
     <header className="materials-v3-title"><div><h2>Materials</h2>
-      <p className="muted">当前层级及继承资料 · 一份原件，多处关联 · 文件内容只能在受控原目录更新</p></div>
+      </div>
       <div className="materials-v3-add">
         <input className="visually-hidden" type="file" ref={fileInput} aria-label="Choose new Material file"
           disabled={busy} onChange={e=>void upload(e.target.files?.[0])}/>
-        <button className="btn btn-primary" type="button" disabled={busy||Boolean(node.archivedAt)||legacyBackend} onClick={()=>fileInput.current?.click()}><Icon name="plus" size={15}/> 添加文件</button>
+        <details className="material-tools"><summary className="btn btn-primary"><Icon name="plus" size={15}/> 添加资料</summary><div>
+        <button className="btn" type="button" disabled={busy||Boolean(node.archivedAt)||legacyBackend} onClick={()=>fileInput.current?.click()}><Icon name="plus" size={15}/> 添加文件</button>
         <button className="btn" type="button" disabled={busy||Boolean(node.archivedAt)||legacyBackend} onClick={()=>setPickOpen(true)}><Icon name="open" size={15}/> 关联已有</button>
-        <button className="btn" type="button" disabled={busy||Boolean(node.archivedAt)||legacyBackend} onClick={()=>setLinkOpen(true)}>添加链接</button>
+        <button className="btn" type="button" disabled={busy||Boolean(node.archivedAt)||legacyBackend} onClick={()=>setLinkOpen(true)}>添加链接</button></div></details>
       </div>
     </header>
     <div className="materials-v3-toolbar">
       <label className="materials-v3-search"><Icon name="search" size={16}/><span className="visually-hidden">搜索 Materials</span>
         <input type="search" value={search} placeholder="搜索文件名、标签、描述、来源…" onChange={e=>setSearch(e.target.value)}/></label>
-      <label>格式 <select aria-label="Material format" value={format} onChange={e=>setFormat(e.target.value)}>
+      <details className="quiet-filters"><summary className="btn">筛选与排序{[format,source,purposeFilter,tagFilter].filter(Boolean).length ? ' · '+[format,source,purposeFilter,tagFilter].filter(Boolean).length : ''}</summary>
+      <div className="quiet-filter-fields"><label>格式 <select aria-label="Material format" value={format} onChange={e=>setFormat(e.target.value)}>
         <option value="">全部</option>{['pdf','docx','xlsx','pptx','html','md','png','jpg','txt'].map(x=><option key={x} value={x}>{x.toUpperCase()}</option>)}
       </select></label>
       <label>来源 <select aria-label="Material source" value={source} onChange={e=>setSource(e.target.value)}>
@@ -401,9 +467,13 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
       <label>排序 <select aria-label="Material sort" value={sort} onChange={e=>setSort(e.target.value)}>
         <option value="created">添加时间 ↓</option><option value="name">文件名 A–Z</option><option value="updated">内容更新 ↓</option>
       </select></label>
+      </div></details>
+      {[[format,setFormat],[source,setSource],[purposeFilter,setPurposeFilter],[tagFilter,setTagFilter]].map(([value,clear],i)=>typeof value==='string' && value && typeof clear==='function' ? <button key={i} type="button" className="btn quiet-chip" onClick={()=>clear('')} aria-label={'清除'+['格式','来源','用途','标签'][i]+'筛选'}>{['格式','来源','用途','标签'][i]} · {value} ×</button>:null)}
+
+      <details className="material-tools"><summary className="btn">管理</summary><div>
       <button type="button" className="btn" disabled={legacyBackend} onClick={()=>setTagManagerOpen(true)}>管理 Tags</button>
       <button type="button" className="btn" onClick={()=>{reload();setExtra([]);}}>刷新</button>
-      <button type="button" className="btn" disabled={legacyBackend} aria-pressed={batch} onClick={()=>{setBatch(v=>!v);setChecked(new Set());}}>多选</button>
+      <button type="button" className="btn" disabled={legacyBackend} aria-pressed={batch} onClick={()=>{setBatch(v=>!v);setChecked(new Set());}}>{batch ? "退出多选" : "多选"}</button></div></details>
     </div>
     {batch ? <div className="materials-v3-batch" role="toolbar" aria-label="Bulk Material actions">
       <strong>已选择 {selectedFiles.length}</strong>
@@ -426,34 +496,43 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
     <div ref={workspaceRef} style={{'--materials-list-ratio': listWidth+'%'} as CSSProperties}
       className={`materials-v3-workspace ${selected?'has-preview':''} ${panelFull?'is-full':''}`}>
       <div className="materials-v3-list-area">
-        <div className="materials-v3-summary"><strong>{query.data?.total ?? 0} 份关联资料</strong><span className="muted">点击文件名预览 · Windows 打开 = 使用主机默认应用打开原件 · 上层资料只读</span></div>
-        {groups.map(group=>{
-          const entries=group.entries;
-          const defaultOpen = !group.inherited || (group.level===node.depth-1 && entries.length<=5);
-          const open = stableSearch || collapsed[group.key]===undefined ? (stableSearch?true:defaultOpen) : !collapsed[group.key];
+        {lightbox && galleryItems.length>0 && <MaterialLightbox initial={lightbox.key} origin={lightbox.origin} items={galleryItems} onClose={()=>setLightbox(null)} onPreview={entry=>choose(entry)}/>}
+        <div className="materials-v3-summary"><button className="btn" type="button" aria-label="切换画廊视图" aria-pressed={gallery} onClick={()=>setGallery(!gallery)}>{gallery?'切换列表':'切换画廊'}</button><strong>{query.data?.total ?? 0} 份关联资料</strong><label>分组 <select value={grouping} onChange={e=>setGrouping(e.target.value)}><option value="level">Level</option><option value="type">文件类型</option><option value="date">修改日期</option></select></label></div>
+        {sections.map(section=>{
+          const group=section;
+          const entries=section.entries;
+          const open = groupIsOpen(group);
           return <section className="materials-v3-group" data-level={group.level} data-origin={group.inherited?'inherited':'direct'} key={group.key}>
             <div className="materials-v3-group-head">
               <button type="button" aria-expanded={Boolean(open)} onClick={()=>setCollapsed(p=>({...p,[group.key]:open}))}>
                 <Icon name={open?'chevron-down':'chevron-right'} size={15}/>
-                <span className="material-level-mark">L{group.level}</span>
-                <strong>{group.inherited?'继承自 '+group.title:'当前层级 · 直接关联'}</strong>
+                {grouping==='level' && <span className="material-level-mark">L{group.level}</span>}
+                <strong>{grouping!=='level'?group.title:group.inherited?'继承自 '+group.title:'当前层级 · 直接关联'}</strong>
                 <span className="muted">({entries.length})</span>
               </button>
               {group.sourceId?<AppLink to={nodePath(group.sourceId,'materials')}>打开来源</AppLink>:null}
             </div>
-            {open ? <ul className="materials-v3-rows">{entries.map(entry=>{
+            {open ? <ul className={selected?"materials-v3-rows file-name-list":gallery?"materials-v3-rows material-gallery":"materials-v3-rows"}>{entries.map(entry=>{
+              const group=owners.get(entry.key)!;
               const key=entryKey(entry); const active=selected?.entry.key===key;
               const hasChange = Boolean(entry.fileId && entry.fileRevision!==undefined && seen[entry.fileId]!==undefined && entry.fileRevision>(seen[entry.fileId] ?? 0));
               const download=entry.fileId?fileUrl(entry.fileId,'download'):null;
-              return <li key={key} className={active?'is-selected':''} data-card-style="type-accent"
+              return <li key={key} draggable={gallery&&!selected}
+                onDragStart={e=>{dragged.current=key;e.dataTransfer.setData('text/plain',key);e.dataTransfer.effectAllowed='move';}}
+                onDragEnd={()=>{dragged.current='';}}
+                onDragOver={e=>{if(dragged.current && entries.some(x=>x.key===dragged.current)) e.preventDefault();}}
+                onDrop={e=>{if(dragged.current){e.preventDefault();reorder(section,dragged.current,key);dragged.current='';}}}
+                className={active?'is-selected':''} data-card-style="type-accent"
                 data-format={materialFormatOf(entry.fileName, entry.material?.materialType, entry.material?.format)}
                 data-scope={group.inherited?'inherited':'direct'} data-file-id={entry.fileId??undefined}>
-                <div className="materials-v3-row">
+                {gallery && !selected && <button className="gallery-thumb" data-gallery-key={key} aria-label={'放大 '+entry.title} onClick={e=>setLightbox({key,origin:e.currentTarget})}><FileTile key={entry.key} item={entry}/></button>}
+                <div className="materials-v3-row" onClick={event=>{if(gallery&&!selected && !(event.target as HTMLElement).closest('button,a,summary,details,input')){const origin=event.currentTarget.parentElement?.querySelector<HTMLElement>('.gallery-thumb');if(origin)setLightbox({key,origin});}}}>
                   {batch && !group.inherited ? <input type="checkbox" aria-label={`选择 ${entry.title}`} checked={checked.has(key)} onChange={()=>toggleChecked(key)}/>:null}
                   <MaterialFormatIcon name={entry.fileName} materialType={entry.material?.materialType} format={entry.material?.format}/>
                   <div className="materials-v3-file-info">
-                    <button className="material-compact-name" type="button" title={entry.title} onClick={()=>choose(entry)}>{entry.title}</button>
-                    <div className="materials-v3-file-meta">
+                    <button className="material-compact-name" type="button" title={entry.title} onClick={e=>gallery&&!selected?setLightbox({key,origin:e.currentTarget}):choose(entry)}>{entry.title}</button>
+                    {gallery&&!selected && <small className="gallery-level" title={group.title}>L{group.level}</small>}
+                    <div className="gallery-file-details"><div className="materials-v3-file-meta">
                       {formatMaterialCreatedAt(entry.createdAt)?<time>添加 {formatMaterialCreatedAt(entry.createdAt)}</time>:null}
                       {typeof entry.size==='number'?<span>{formatSize(entry.size)}</span>:null}
                       {entry.version?<span>{entry.version}</span>:null}
@@ -466,30 +545,24 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
                       {entry.tags?.slice(0,2).map(tag=><span className="materials-v3-topic-tag" key={tag} title={tag}>{tag}</span>)}
                       {(entry.tags?.length??0)>2?<span className="materials-v3-topic-tag" title={(entry.tags??[]).slice(2).join(', ')}>+{(entry.tags?.length??0)-2}</span>:null}
                       {group.inherited?<span className="materials-v3-inherited-tag">L{group.level} · inherited</span>:null}
-                    </div>:null}
+                    </div>:null}</div>
                   </div>
                   <div className="materials-v3-row-actions" role="group" aria-label={`File actions: ${entry.title}`}>
-                    {entry.fileId&&!entry.missing?<><OpenNativeFile fileId={entry.fileId} name={entry.title}/><OpenStorageLocation fileId={entry.fileId} name={entry.title}/></>:null}
-                    {entry.fileId?<button className="material-icon-btn" title="版本历史" type="button" onClick={()=>choose(entry,'history')}><Icon name="history" size={17}/></button>:null}
-                    {!group.inherited ? <button className="material-icon-btn materials-v3-unlink" type="button"
-                      title="解除当前层级关联（保留原件）" aria-label={`解除关联: ${entry.title}`}
-                      disabled={busy||legacyBackend} onClick={()=>{setChecked(new Set([key]));setConfirmRemove(true);}}>
-                      <Icon name="trash" size={16}/></button> :
-                    group.level===1 && entry.sourceId ? <button className="material-icon-btn materials-v3-unlink" type="button"
-                      title="解除来源 L1 关联（所有下级继承将移除，保留原件）"
-                      aria-label={`解除来源 L1 关联: ${entry.title}`}
-                      disabled={busy||legacyBackend} onClick={()=>setConfirmSource({entry,inherited:true})}>
-                      <Icon name="trash" size={16}/></button> : null}
+                    {gallery && !selected && entry.fileId && !entry.missing && <OpenNativeFile fileId={entry.fileId} name={entry.title}/>} 
+                    {entry.fileId&&!entry.missing?<OpenStorageLocation fileId={entry.fileId} name={entry.title}/>:null}
                     <details className="materials-v3-more">
                       <summary className="material-icon-btn" title="更多操作" aria-label={`More actions: ${entry.title}`}><Icon name="more" size={17}/></summary>
                       <div className="materials-v3-menu">
+                        {(!gallery||selected)&&entry.fileId&&!entry.missing?<OpenNativeFile fileId={entry.fileId} name={entry.title}/>:null}
+                        {entry.fileId?<button type="button" onClick={()=>choose(entry,'history')}>版本历史</button>:null}
                         <button type="button" onClick={()=>choose(entry,'preview')}>预览</button>
                         <button type="button" onClick={()=>choose(entry,'details')}>详细信息</button>
                         {entry.fileId?<button type="button" onClick={()=>choose(entry,'preview',true)}>最大化预览</button>:null}
                         {entry.fileId?<a href={nodePath(node.id,'materials')+'?preview='+encodeURIComponent(entry.material?.id??entry.fileId)} target="_blank" rel="noopener noreferrer">新标签页</a>:null}
                         {download&&!entry.missing?<a href={download} download={entry.fileName}>下载原件</a>:null}
-                        {!group.inherited?<button type="button" disabled={busy||legacyBackend} onClick={()=>{setChecked(new Set([key]));setConfirmRemove(true);}}>解除当前关联（保留原件）</button>:null}
-                        {group.inherited && group.level===1 && entry.sourceId?<button type="button"
+                        {!group.inherited && entry.fileId && !entry.missing && entry.fileRevision!=null && <button type="button" disabled={busy||legacyBackend} onClick={()=>void trashFile(entry)}>删除原文件…</button>}
+                        {!group.inherited?<button type="button" aria-label={`解除关联: ${entry.title}`} disabled={busy||legacyBackend} onClick={()=>{setChecked(new Set([key]));setConfirmRemove(true);}}>解除当前关联（保留原件）</button>:null}
+                        {group.inherited && group.level===1 && entry.sourceId?<button type="button" aria-label={`解除来源 L1 关联: ${entry.title}`}
                           disabled={busy||legacyBackend} onClick={()=>setConfirmSource({entry,inherited:true})}>
                           解除来源 L1 关联（保留原件）</button>:null}
                         {group.inherited && entry.sourceId?<AppLink to={nodePath(entry.sourceId,'materials')}>前往来源管理</AppLink>:null}

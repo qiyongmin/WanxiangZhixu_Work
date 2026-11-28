@@ -4,7 +4,7 @@
  * A user must explicitly Save or Discard before leaving the current Node.
  */
 import { useSyncExternalStore } from 'react';
-type Editor = { dirty: () => boolean; save: () => Promise<boolean>; discard: () => void };
+type Editor = { dirty: () => boolean; save: () => Promise<boolean>; discard: () => void | boolean };
 const editors = new Map<string, Editor>();
 type Pending = { target: string; commit: () => void };
 let pending: Pending | null = null;
@@ -38,7 +38,7 @@ export function guardNavigation(target: string, current: string, commit: () => v
     const selectedChild = (url: string) => new URL(url, 'http://localhost').searchParams.get('child') ?? '';
     const pageContext = (url: string) => {
       const parsed = new URL(url,'http://localhost');
-      return parsed.pathname.endsWith('/notes') ? ['view','section','page','note','event']
+      return parsed.pathname.endsWith('/notes') ? ['view','section','page','note','event','draft','reference']
         .map(field=>parsed.searchParams.get(field)??'').join('|') : 'outside-notes';
     };
     const changedChild = selectedChild(target) !== selectedChild(current);
@@ -46,7 +46,8 @@ export function guardNavigation(target: string, current: string, commit: () => v
       (key.startsWith('notebook-page:')||key.startsWith('notebook-event:')) && editor.dirty());
     // Legacy Notes stay mounted across sibling tabs; only the V3 independent
     // Page editor requires guarding same-Node Page/Section/Tab transitions.
-    if (!changedChild && (!notebookDraft || pageContext(target) === pageContext(current))) return false;
+    const resourceDraft=[...editors].some(([key,editor])=>key.startsWith('materials-resource:')&&editor.dirty());
+    if (!changedChild && !resourceDraft && (!notebookDraft || pageContext(target) === pageContext(current))) return false;
   }
   if (!hasUnsavedDraft()) return false;
   pending = { target, commit };
@@ -64,7 +65,7 @@ export async function acceptDraftNavigation(action: 'save' | 'discard'): Promise
     }
     if (hasUnsavedDraft()) return false;
   } else {
-    for (const item of editors.values()) if (item.dirty()) item.discard();
+    for (const item of editors.values()) if (item.dirty() && item.discard()===false) return false;
   }
   if (pending !== requested) return false;
   pending = null;

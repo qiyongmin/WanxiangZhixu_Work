@@ -145,7 +145,7 @@ describe('Kanban 组件', () => {
     const { c } = mountKanban();
     expect(Array.from(c.querySelectorAll('[data-column]')).map((el) => el.getAttribute('data-column'))).toEqual(STATUSES.filter((s) => s !== 'Done'));
     expect(c.querySelector('[data-column="Done"]')).toBeNull();
-    expect(c.querySelectorAll('.card-complete')).toHaveLength(2);
+    expect(c.querySelectorAll('.board-task-details .card-complete-action')).toHaveLength(2);
     expect(c.querySelector('[data-column="Planned"] [data-task-id="a"]')).not.toBeNull();
     expect(c.querySelector('[data-column="In Progress"] [data-task-id="b"]')).not.toBeNull();
     for (const button of Array.from(c.querySelectorAll('.card-move'))) {
@@ -194,7 +194,7 @@ describe('Kanban 组件', () => {
   it('完成快捷按钮：有子任务时二次确认；取消不写库', async () => {
     const tasks = [row('a', { openChildCount: 3 })];
     const { c, stub, queryKey } = mountKanban(tasks);
-    click(c.querySelector('[data-task-id="a"] .card-complete') as Element);
+    click(c.querySelector('[data-task-id="a"] .board-task-details .card-complete-action') as Element);
     const dialog = document.querySelector('dialog[open]') as HTMLElement;
     expect(dialog.textContent).toContain('3 open sub-Tasks remain');
     click(byText(dialog, 'button', 'Cancel'));
@@ -206,7 +206,7 @@ describe('Kanban 组件', () => {
   it('完成快捷按钮：即使没有子任务，也必须确认后才能更新 Done', async () => {
     const tasks = [row('a', { openChildCount: 0 })];
     const { c, stub, queryKey } = mountKanban(tasks);
-    click(c.querySelector('[data-task-id="a"] .card-complete') as Element);
+    click(c.querySelector('[data-task-id="a"] .board-task-details .card-complete-action') as Element);
     expect(stub.posts).toHaveLength(0);
     click(byText(document.querySelector('dialog[open]') as HTMLElement, 'button', 'Confirm Done'));
     await flush();

@@ -252,6 +252,8 @@ def pages_view(params,path=None):
         if len(q)>200:_err('Search too long')
         clause='owner_id=? AND archived_at IS NOT NULL' if params.get('archived') in ('1','true') else 'owner_id=? AND archived_at IS NULL'
         args=[owner]
+        import work_notebook_v36 as v36
+        if v36.ready(con):clause+=f' AND NOT EXISTS(SELECT 1 FROM {v36.DRAFT} d WHERE d.page_id=work_note_pages.id)'
         if section:clause+=' AND section_id=?';args.append(section)
         if q:clause+=' AND (title LIKE ? OR html LIKE ?)';args.extend(['%'+q+'%']*2)
         total=con.execute('SELECT count(*) FROM work_note_pages WHERE '+clause,args).fetchone()[0]
@@ -370,6 +372,8 @@ def page_action(body,path=None):
             owner=body.get('id');_node(con,owner)
             section=body.get('sectionId')
             if not section:section=_find_or_create(con,owner,'general','General')['id']
+            import work_notebook_v36 as v36
+            if v36.ready(con) and _section(con,owner,section)['role']=='journal': _err('Use New Event in Journal','notebook_v36_required',409)
             pg=_make_page(con,owner,section,body.get('title') or 'Untitled Page',body.get('html') or '')
             import work_notebook_v34 as v34
             if v34.ready(con):
@@ -393,6 +397,8 @@ def page_action(body,path=None):
                          json.dumps({'owner':owner,'section':section['id'],'before':before,'after':ids}),stamp))
             return {'changed':ids!=before,'ids':ids}
         page=_page(con,body.get('pageId') or '',active=action!='notebook-page-restore')
+        import work_notebook_v36 as v36
+        v36.guard_body(con,page['id'])
         _node(con,page['owner_id'])
         import work_notebook_v34 as v34
         if v34.ready(con):
@@ -419,7 +425,8 @@ def page_action(body,path=None):
             import work_notebook_v35 as v35
             v35.legacy_write_allowed(con,page['id'],content)
         elif action=='notebook-page-move':
-            section=body.get('sectionId');_section(con,page['owner_id'],section)
+            section=body.get('sectionId');target=_section(con,page['owner_id'],section)
+            if v36.ready(con) and target['role']=='journal': _err('Journal contains Events, not Pages','notebook_v36_required',409)
         elif action=='notebook-page-archive':
             archived=_stamp()
         elif action=='notebook-page-restore':
@@ -492,6 +499,8 @@ def _event_revision(con,e):
 def event_action(body,path=None):
     with nodes._writer(path) as con:
         _require(con);action=body.get('action')
+        import work_notebook_v36 as v36
+        if v36.ready(con): _err('Use unified Event API','notebook_v36_required',409)
         if action=='notebook-quick-capture':
             owner=body.get('id');_node(con,owner)
             sec=_find_or_create(con,owner,'journal','Journal')

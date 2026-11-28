@@ -138,6 +138,7 @@ export function TasksBrowser({
               key={value}
               type="button"
               className={view === value ? 'btn is-active' : 'btn'}
+              aria-label={value === 'list' ? L2.viewList : L2.viewKanban}
               aria-pressed={view === value}
               onClick={() => onViewChange(value)}
             >
@@ -169,13 +170,13 @@ export function TasksBrowser({
         <span className="muted task-count" aria-live="polite">
           {all ? L2.taskCountText(visible.length) : ''}
         </span>
-        <TaskFilters filters={filters} onChange={onFiltersChange} tags={tags} sections={sections} />
+        <div className="board-filter-group"><TaskFilters filters={filters} onChange={onFiltersChange} tags={tags} sections={sections} />
         {sourceOptions?.length ? <label className="l1-source-filter">Source
           <select aria-label="Filter tasks by Workstream source" value={source}
             onChange={event=>setSource(event.target.value)}>
             <option value="">All Project</option>
             {sourceOptions.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}
-          </select></label>:null}
+          </select></label>:null}</div>
         {onCreate ? (
           <button type="button" className="btn btn-icon btn-primary toolbar-end" aria-label={L2.newTask} title={L2.newTask} onClick={onCreate}>
             <Icon name="plus" />

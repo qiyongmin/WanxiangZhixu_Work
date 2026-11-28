@@ -202,6 +202,32 @@ describe('Notes V3.5 · Structured Page editor',()=>{
     expect(changed).not.toHaveBeenCalled();
   });
 
+  it('activates inline links and opens a pinned email card without changing its JSON',async()=>{
+    const fid='file_'+'c'.repeat(32);
+    const open=vi.spyOn(window,'open').mockImplementation(()=>null);
+    const network=vi.fn(async(_request:RequestInfo|URL)=>jsonResponse(200,{ok:true,data:{status:'unavailable',reason:'MSG needs Outlook'}}));
+    vi.stubGlobal('fetch',network);
+    const changed=vi.fn();
+    const c=render(<StructuredPageEditor pageId="np_inline" nodeId="ws" nodeKind="workstream" eventMode
+      initialHtml="" initialJson={{type:'doc',content:[
+        {type:'paragraph',content:[{type:'text',text:'Example link',marks:[{type:'link',attrs:{href:'https://example.com/review'}}]}]},
+        {type:'fileAttachment',attrs:{refId:'ref_inline1234',fileId:fid,name:'Example.msg',kind:'email',policy:'pinned',pinnedRevision:2}},
+      ]}} onReady={()=>{}} onChange={changed} toolbarTarget={null}/>);
+    await flush(12);
+    click(c.querySelector<HTMLAnchorElement>('.note-editor a')!);
+    expect(open).toHaveBeenCalledWith('https://example.com/review','_blank','noopener,noreferrer');
+    click(c.querySelector<HTMLElement>('.kbw-v35-attachment-node')!);
+    await flush(12);
+    const dialog=document.querySelector('dialog.kbw-note-attachment-dialog')!;
+    expect(dialog).not.toBeNull();
+    expect(dialog.textContent).toContain('Pinned Revision 2');
+    expect(dialog.querySelector('a')?.getAttribute('href')).toContain('&revision=2&mode=download');
+    expect(String(network.mock.calls[0]?.[0])).toContain('refId=ref_inline1234');
+    expect(changed).not.toHaveBeenCalled();
+    click(dialog.querySelector<HTMLButtonElement>('button[aria-label="Close attachment"]')!);
+    await flush(2);
+  });
+
   it('retains Page JSON blocks and attachments as real editor nodes',async()=>{
     const content:JSONContent={type:'doc',content:[
       {type:'heading',attrs:{level:4,blockId:'blk_test1234'},content:[{type:'text',text:'Workstream'}]},

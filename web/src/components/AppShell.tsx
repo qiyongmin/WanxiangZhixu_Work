@@ -1,3 +1,6 @@
+import { TodayFocus } from './cockpit/TodayFocus';
+import { FocusInbox } from './FocusInbox';
+import '../styles/focus-workspace.css';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { L } from '../lib/labels';
 import { useLayout } from '../lib/layout';
@@ -9,7 +12,7 @@ import type { Theme } from '../lib/types';
 import { openPalette } from '../lib/ui';
 import { AnnounceContext } from './announce';
 import { ErrorBoundary } from './ErrorBoundary';
-import { Icon, type IconName } from './icons';
+import { Icon } from './icons';
 import { IconMenu } from './Menu';
 
 interface Props {
@@ -32,7 +35,7 @@ const THEME_LABELS: Record<Theme, string> = {
   system: L.themeSystem,
 };
 
-const THEME_ICONS: Record<Theme, IconName> = { light: 'sun', dark: 'moon', system: 'auto' };
+
 
 type Pane = 'left' | 'right';
 type PaneWidths = { left: number; right: number };
@@ -59,6 +62,8 @@ function clampPane(pane: Pane, requested: number, widths: PaneWidths, viewport: 
  */
 export function AppShell({ left, inspector, children, toolbarExtra, overlays, focus = false, fullWidthFocus = false }: Props) {
   const layout = useLayout();
+  const [todayOpen, setTodayOpen] = useState(false);
+  const [zen, setZen] = useState(false);
   const [paneWidths, setPaneWidths] = useState<PaneWidths>(() =>
     readJson('pane-widths', validWidths, DEFAULT_PANES));
   const widthsRef = useRef(paneWidths);
@@ -120,8 +125,8 @@ export function AppShell({ left, inspector, children, toolbarExtra, overlays, fo
   const paneStyle = { '--left-w-open': paneWidths.left + 'px', '--right-w-open': paneWidths.right + 'px' } as CSSProperties;
   const compact = focus && viewport < 1180;
   const mobile = focus && viewport < 780;
-  const leftOpen = compact ? drawer === 'left' : layout.leftOpen;
-  const rightOpen = fullWidthFocus ? false : compact ? (mobile ? drawer === 'right' : drawer !== 'left' && drawer !== 'right-closed') : layout.inspectorOpen;
+  const leftOpen = !zen && (compact ? drawer === 'left' : layout.leftOpen);
+  const rightOpen = zen || fullWidthFocus ? false : compact ? (mobile ? drawer === 'right' : drawer !== 'left' && drawer !== 'right-closed') : layout.inspectorOpen;
   const toggleLeft = compact ? () => setDrawer((value) => value === 'left' ? null : 'left') : layout.toggleLeft;
   const toggleRight = compact ? () => setDrawer((value) => mobile
     ? (value === 'right' ? null : 'right')
@@ -156,7 +161,7 @@ export function AppShell({ left, inspector, children, toolbarExtra, overlays, fo
             aria-label={L.toggleLeft}
             title={L.toggleLeft}
             aria-expanded={leftOpen}
-            onClick={toggleLeft}
+            onClick={() => { setZen(false); if (!zen || !layout.leftOpen || compact) toggleLeft(); }}
           >
             <Icon name="panel-left" />
           </button>
@@ -168,56 +173,30 @@ export function AppShell({ left, inspector, children, toolbarExtra, overlays, fo
           </span>
           <span className="toolbar-spacer" />
           {toolbarExtra}
+          <button type="button" className="btn btn-ghost" aria-pressed={zen} title="Focus mode" onClick={() => { setDrawer(null); setZen(!zen); }}>{zen ? '退出专注' : '专注模式'}</button>
+          <FocusInbox />
+          {focus && !location.pathname.match(/^\/app\/?$/) && <button type="button" className="btn btn-ghost" aria-expanded={todayOpen && !zen} onClick={() => {setZen(false);setTodayOpen(!todayOpen || zen);}}>Today</button>}
           <button
             type="button"
-            className="btn btn-icon btn-ghost"
+            className="btn focus-command"
             aria-label={L.entrySearchLabel}
             title={L.entrySearchLabel}
             onClick={openPalette}
           >
-            <Icon name="search" />
+            <Icon name="search" /><span>Search or run a command</span><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</kbd>
           </button>
-          <IconMenu
-            label={`界面布局：${UI_LAYOUT_INFO[uiLayout].name}`}
-            menuLabel="切换界面布局：当前默认或 Precision Workspace"
-            icon="layout"
-            align="end"
-            className="toolbar-ui-layout-menu"
-            items={UI_LAYOUTS.map((option) => ({
-              key: option,
-              label: UI_LAYOUT_INFO[option].name,
-              checked: uiLayout === option,
-              onSelect: () => setUiLayout(option),
-            }))}
-          />
-          <IconMenu
-            label={`视觉风格：${STYLE_INFO[visualStyle].name}`}
-            menuLabel="切换万象知序视觉风格"
-            icon="palette"
-            align="end"
-            className="toolbar-style-menu"
-            items={VISUAL_STYLES.map((style) => ({
-              key: style,
-              label: `${visualStyle === style ? '✓ ' : ''}${STYLE_INFO[style].name}`,
-              onSelect: () => setVisualStyle(style),
-            }))}
-          />
-          <button
-            type="button"
-            className="btn btn-icon btn-ghost"
-            aria-label={L.themeButton(THEME_LABELS[theme])}
-            title={L.themeButtonHint(THEME_LABELS[theme], THEME_LABELS[nextTheme(theme)])}
-            onClick={() => setTheme(nextTheme(theme))}
-          >
-            <Icon name={THEME_ICONS[theme]} />
-          </button>
+          <IconMenu label="Appearance · 外观" icon="palette" align="end" items={[
+            { key: 'theme', label: L.themeButtonHint(THEME_LABELS[theme], THEME_LABELS[nextTheme(theme)]), onSelect: () => setTheme(nextTheme(theme)) },
+            ...UI_LAYOUTS.map(option => ({ key: 'layout-' + option, label: '布局 · ' + UI_LAYOUT_INFO[option].name, checked: uiLayout === option, onSelect: () => setUiLayout(option) })),
+            ...VISUAL_STYLES.map(style => ({ key: 'style-' + style, label: '风格 · ' + STYLE_INFO[style].name, checked: visualStyle === style, onSelect: () => setVisualStyle(style) })),
+          ]}/>
           {!fullWidthFocus ? <button
             type="button"
             className="btn btn-icon btn-ghost"
             aria-label={L.toggleInspector}
             title={L.toggleInspector}
             aria-expanded={rightOpen}
-            onClick={toggleRight}
+            onClick={() => { setZen(false); if (!zen || !layout.inspectorOpen || compact) toggleRight(); }}
           >
             <Icon name="panel-right" />
           </button> : null}
@@ -265,14 +244,15 @@ export function AppShell({ left, inspector, children, toolbarExtra, overlays, fo
         {!fullWidthFocus ? <aside
           className="pane-right"
           aria-label={L.inspectorLabel}
-          aria-hidden={!layout.inspectorOpen}
-          inert={!layout.inspectorOpen}
+          aria-hidden={!rightOpen}
+          inert={!rightOpen}
         >
           <div className="pane-inner pane-inner-right">
             <ErrorBoundary label="right">{inspector}</ErrorBoundary>
           </div>
         </aside> : null}
       </div>
+      {focus && todayOpen && !zen && !['/app','/app/','/'].includes(location.pathname) && <aside className="today-drawer" aria-label="Today’s focus panel"><button className="btn" onClick={() => setTodayOpen(false)}>Close</button><TodayFocus /></aside>}
       {overlays}
       <div className="visually-hidden" role="status" aria-live="polite" aria-label={L.statusRegionLabel}>
         {message}

@@ -108,21 +108,21 @@ const Card = memo(function Card({ task, today, onMove, onArchive, onComplete, in
     if (next >= 0) { event.preventDefault(); items[next]?.focus(); }
   };
   return (
-    <li ref={setNodeRef} {...listeners}
+    <li ref={setNodeRef}
       className={isDragging ? 'kanban-card is-dragging' : 'kanban-card'}
       data-task-id={task.id} data-status={task.status}>
       <div className="kanban-card-head">
         <button type="button" ref={setActivatorNodeRef} className="drag-handle"
-          aria-label={`${L2.dragHandle}: ${task.title}`} {...attributes}>
+          aria-label={`${L2.dragHandle}: ${task.title}`} {...attributes} {...listeners}>
           <Icon name="grip" size={14} />
         </button>
-        <span className="kanban-card-kind">Task</span>
-        <button type="button" className="card-complete"
-          title={`Mark ${task.title} as Done`} aria-label={`Mark as Done: ${task.title}`}
-          onClick={() => onComplete(task)}><Icon name="check" size={15}/></button>
+        
+
       </div>
+      <details className="board-task-details"><summary><span>{task.title}</span></summary>
       <CardFace task={task} today={today} inlineDue={inlineDue}/>
       <div className="card-actions" role="group" aria-label={`${L2.cardActions}: ${task.title}`}>
+        <button type="button" className="btn card-complete-action" aria-label={`Mark as Done: ${task.title}`} onClick={() => onComplete(task)}>Mark done</button>
         <QuickPriority task={task} />
         <button type="button" ref={trigger} className="btn card-move"
           aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((value) => !value)}>
@@ -143,7 +143,7 @@ const Card = memo(function Card({ task, today, onMove, onArchive, onComplete, in
             ))}
           </ul>
         ) : null}
-      </div>
+      </div></details>
     </li>
   );
 });

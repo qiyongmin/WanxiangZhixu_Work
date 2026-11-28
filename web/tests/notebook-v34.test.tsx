@@ -80,7 +80,7 @@ describe('Notes V3.4 · Unified Sections and Vertical Stream',()=>{
     expect(heading.querySelector('button[aria-label="Section actions"]')).not.toBeNull();
     const actions=c.querySelector('.notebook-v34-topline .notebook-top-utilities')!;
     expect(Array.from(actions.querySelectorAll('button')).map(b=>b.textContent))
-      .toEqual(['Quick Capture','New Event']);
+      .toEqual(['记入 Journal','New Event']);
     expect(c.querySelector('button[aria-label="New Page"]')).toBeNull();
     click(c.querySelector('button[aria-label="Section actions"]')!);
     expect(c.textContent).toContain('Journal is fixed and protected');

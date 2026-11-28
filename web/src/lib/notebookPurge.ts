@@ -22,8 +22,8 @@ export async function permanentlyDeleteNotebookItem(
     ? `This will permanently delete ALL ${preview.pageCount} Pages (${preview.archivedPageCount} archived) and their revision histories, dates and page indexes. ${preview.linkedEventCount} Event link(s) will be detached.`
     :kind==='page'
     ? `Its content, all revisions, indexes and ${preview.linkedEventCount} Event link(s) will be deleted. Linked Events remain.`
-    : `The Event and its revision history will be deleted; ${preview.linkedPageCount||0} linked Pages and ${preview.linkedTaskCount||0} Tasks remain.`;
-  const files=kind!=='event'
+    : `The Event, its ${preview.pageCount} owned document(s) and their revision histories will be deleted. Referenced Pages and ${preview.linkedTaskCount||0} Tasks remain.`;
+  const files=kind!=='event'||preview.pageCount>0
     ? ` File Hub originals stay untouched (${preview.attachmentRefs} references in scope).`:'';
   const legacy=preview.legacyPageCount
     ? ' Historical copies in older Work Node revision snapshots may still exist.':'';
