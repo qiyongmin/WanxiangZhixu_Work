@@ -1,6 +1,26 @@
 /* KB_Work Tree hierarchy V2.2. No textual L1/L2/L3 tags.
  * Depth is conveyed through existing indentation, restrained title colors and
  * typography; the active row has one quiet, reduced-motion-aware glow. */
+/* Each nested list draws its own branch, including historical deeper levels. */
+.tree {
+  --branch-indent: clamp(12px, 1.2vw, 18px);
+  --branch-line: color-mix(in srgb, var(--text-muted) 38%, transparent);
+}
+.tree .tree-item > [role="group"] {
+  margin-inline-start: var(--branch-indent);
+}
+.tree .tree-item[data-tier] > [role="group"] {
+  border-inline-start: 1px solid var(--branch-line);
+}
+.tree .tree-item > .tree-row {
+  padding-inline-start: 9px;
+  min-height: 38px;
+}
+.tree .tree-section + .tree-section { margin-block-start: 10px; }
+.tree .tree-section > .tree-row { min-height: 42px; }
+@media (pointer: coarse) {
+  .tree .tree-item[role="treeitem"] > .tree-row { min-height: 44px; }
+}
 .tree .tree-item[data-tier] {
   --tree-tier-fg: var(--text);
 }
@@ -74,11 +94,7 @@
       0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .tree .tree-item.is-selected[data-tier] > .tree-row {
-    animation: none;
-  }
-}
+
 @media (max-width: 779px) {
   .tree .tree-item[data-tier] > .tree-row { min-height: 40px; }
   .tree .tree-item[data-tier] > .tree-row > .tree-label { min-height: 40px; display: flex; align-items: center; }

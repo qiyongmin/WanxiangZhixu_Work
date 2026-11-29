@@ -81,6 +81,4 @@
   .tree-section-grip { min-width: 28px; min-height: 38px; }
   .note-card .note-title-label { flex-basis: 140px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .tree-section-grip { transition: none; }
-}
+

@@ -88,6 +88,8 @@ def _db():
     con.execute("""CREATE TABLE IF NOT EXISTS shortcuts(
       id TEXT PRIMARY KEY, file_id TEXT NOT NULL, folder TEXT NOT NULL,
       created REAL NOT NULL, UNIQUE(file_id,folder))""")
+    con.execute("""CREATE TABLE IF NOT EXISTS retired_paths(
+      file_id TEXT PRIMARY KEY, original_path TEXT NOT NULL)""")
     con.execute("""CREATE TABLE IF NOT EXISTS media_aliases(
       media_id TEXT PRIMARY KEY, file_id TEXT NOT NULL, material_id TEXT,
       sha TEXT NOT NULL, file_name TEXT NOT NULL, created REAL NOT NULL)""")
@@ -344,6 +346,16 @@ def storage_health():
             "versionStorageBytes":directory_bytes(VERSIONS),
             "pendingIdentity":unresolved}
 
+def source_missing(row):
+    """Check current canonical bytes, not just the catalogue's deletion flag."""
+    if row["deleted"]:
+        return True
+    try:
+        return not _path(row["path"]).is_file()
+    except (ValueError, OSError):
+        return True
+
+
 def listing(folder="",query="",deleted=False):
     reconcile()
     folder=_rel(folder,allow_root=True)
@@ -361,7 +373,10 @@ def listing(folder="",query="",deleted=False):
         result=[]
         for r in rows:
             d=dict(r)
-            d["name"]=Path(r["path"]).name
+            retired=con.execute("SELECT original_path FROM retired_paths WHERE file_id=?",(r["id"],)).fetchone()
+            if retired: d["path"]=retired["original_path"]
+            d["missing"]=source_missing(r)
+            d["name"]=Path(d["path"]).name
             doc=con.execute("SELECT * FROM documents WHERE file_id=?",(r['id'],)).fetchone()
             d['displayName']=doc['display_name'] if doc else _business_identity(d['name'])[0]
             d['businessVersion']=doc['business_version'] if doc else _business_identity(d['name'])[1]
@@ -391,7 +406,7 @@ def linked_context(target_type,target_id):
         raise ValueError("Invalid target ID")
     reconcile()
     with _db() as con:
-        return [dict(r) for r in con.execute(
+        return [dict(r, missing=source_missing(r)) for r in con.execute(
            """SELECT f.*,l.relation AS link_relation FROM files f JOIN links l ON l.file_id=f.id
               WHERE l.target_type=? AND l.target_id=? ORDER BY f.path""",
            (target_type,target_id))]
@@ -409,7 +424,10 @@ def details(fid):
     with _db() as con:
         row=_file(fid,con)
         out=dict(row)
-        out['name']=Path(row['path']).name
+        retired=con.execute('SELECT original_path FROM retired_paths WHERE file_id=?',(fid,)).fetchone()
+        if retired: out['path']=retired['original_path']
+        out['missing']=source_missing(row)
+        out['name']=Path(out['path']).name
         doc=con.execute('SELECT * FROM documents WHERE file_id=?',(fid,)).fetchone()
         out['displayName']=doc['display_name'] if doc else _business_identity(out['name'])[0]
         out['businessVersion']=doc['business_version'] if doc else _business_identity(out['name'])[1]
@@ -428,7 +446,7 @@ def extracted_text(fid):
     """Read locally indexed plain text for PDF / Office / all supported files."""
     with _db() as con:
         row=_file(fid,con)
-        if row["deleted"]:raise Missing("File in trash")
+        if source_missing(row):raise Missing("Original file unavailable")
         try:
             found=con.execute("SELECT body FROM search WHERE file_id=?",(fid,)).fetchone()
         except sqlite3.OperationalError:
@@ -669,13 +687,16 @@ def lifecycle(fid,revision,operation,confirm=False):
                 con.execute("UPDATE files SET deleted=1,revision=revision+1,updated=? WHERE id=?",
                             (time.time(),fid))
             elif operation=="restore":
-                if not row["deleted"]:raise Conflict("Not in trash")
-                dst=_path(row["path"]);_safe_parent(str(Path(row["path"]).parent))
+                if row["deleted"]!=1:raise Conflict("Not a recoverable trash entry")
+                retired=con.execute("SELECT original_path FROM retired_paths WHERE file_id=?",(fid,)).fetchone()
+                original=retired["original_path"] if retired else row["path"]
+                dst=_path(original);_safe_parent(str(Path(original).parent))
                 if dst.exists():raise Conflict("Original path occupied")
                 os.replace(TRASH/(fid+".bin"),dst)
                 size,mtime,inode=_stat(dst)
-                con.execute("UPDATE files SET deleted=0,mtime_ns=?,inode=?,revision=revision+1,updated=? WHERE id=?",
-                            (mtime,inode,time.time(),fid))
+                con.execute("UPDATE files SET path=?,deleted=0,mtime_ns=?,inode=?,revision=revision+1,updated=? WHERE id=?",
+                            (original,mtime,inode,time.time(),fid))
+                con.execute("DELETE FROM retired_paths WHERE file_id=?",(fid,))
             else:
                 if not row["deleted"] or not confirm:raise Conflict("Purge requires explicit confirmation")
                 (TRASH/(fid+".bin")).unlink(missing_ok=True)
@@ -684,11 +705,139 @@ def lifecycle(fid,revision,operation,confirm=False):
                 con.execute("DELETE FROM shortcuts WHERE file_id=?",(fid,))
                 con.execute("DELETE FROM media_aliases WHERE file_id=?",(fid,))
                 con.execute("DELETE FROM versions WHERE file_id=?",(fid,))
+                con.execute("DELETE FROM retired_paths WHERE file_id=?",(fid,))
                 con.execute("DELETE FROM files WHERE id=?",(fid,))
                 try:con.execute("DELETE FROM search WHERE file_id=?",(fid,))
                 except sqlite3.OperationalError:pass
             _audit(con,fid,operation,{"links":links})
             return {"operation":operation,"id":fid}
+
+def delete_source_and_links(fid, revision, *, missing_only=False, confirm=False, path=None):
+    """Retire a canonical file and its active Materials associations together.
+
+    Never permanently purge bytes or rewrite Notes/immutable evidence. Both
+    catalogues participate in one SQLite transaction; compensate a failed
+    commit by restoring the file to its original location.
+    """
+    import contextlib
+    import work_hub_store as store
+    import work_hub_nodes as nodes
+    if not isinstance(fid,str) or not re.fullmatch(r"file_[a-f0-9]{32}",fid):
+        raise ValueError("Invalid stable File ID")
+    if confirm is not True:
+        raise Conflict("Explicit confirmation required to remove all associations")
+    if revision is not None and (type(revision) is not int or revision < 1):
+        raise ValueError("Invalid file revision")
+    moved=None
+    with store._lock, _lock:
+        reconcile()
+        with contextlib.closing(_db()) as initial:
+            initial.commit()
+        # Resolve older adapter-backed Material IDs before taking the attached
+        # catalogue write lock (the legacy resolver opens its own connection).
+        with contextlib.closing(store._connection(path)) as reader:
+            legacy_materials=set()
+            for item in reader.execute("SELECT id,data FROM records WHERE kind='material' AND deleted_at IS NULL"):
+                data=json.loads(item["data"])
+                if not data.get("fileId") and not data.get("mediaId") and data.get("src"):
+                    if nodes._archived_material_source(data)==fid:
+                        legacy_materials.add(item["id"])
+        with contextlib.closing(store._connection(path)) as con:
+            con.execute("ATTACH DATABASE ? AS file_catalog",(str(DB),))
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                row=con.execute("SELECT * FROM file_catalog.files WHERE id=?",(fid,)).fetchone()
+                if row and row["revision"]!=revision:
+                    raise Conflict("File changed; refresh and try again")
+                if not row and not missing_only:
+                    raise Missing("File catalogue entry missing; use cleanup missing references")
+                def exists(table,schema="main"):
+                    return con.execute(f"SELECT 1 FROM {schema}.sqlite_master WHERE type='table' AND name=?",(table,)).fetchone()
+                # Active Notes attachments and live Resource editors must be
+                # detached via their own revision-aware editors, not SQL edits.
+                if (con.execute("SELECT 1 FROM file_catalog.links WHERE file_id=? AND (target_type='note-page' OR relation='note-image')",(fid,)).fetchone()
+                    or (exists("work_note_v35_refs") and con.execute("SELECT 1 FROM work_note_v35_refs WHERE file_id=?",(fid,)).fetchone())
+                    or (exists("work_note_v35_staging") and con.execute("SELECT 1 FROM work_note_v35_staging WHERE file_id=? AND status='staged'",(fid,)).fetchone())
+                    or (exists("work_material_resources") and con.execute("SELECT 1 FROM work_material_resources WHERE file_id=?",(fid,)).fetchone())
+                    or con.execute("SELECT 1 FROM file_catalog.note_page_version_pins WHERE file_id=?",(fid,)).fetchone()
+                    or con.execute("SELECT 1 FROM file_catalog.resource_version_pins WHERE file_id=?",(fid,)).fetchone()
+                    or con.execute("SELECT 1 FROM file_catalog.material_version_pins WHERE file_id=?",(fid,)).fetchone()):
+                    raise Conflict("File is used by Notes, a living resource or pinned evidence. Remove those references safely first; nothing was deleted.")
+                materials=[]
+                aliases={r["media_id"] for r in con.execute("SELECT media_id FROM file_catalog.media_aliases WHERE file_id=?",(fid,))}
+                for item in con.execute("SELECT * FROM records WHERE kind='material' AND deleted_at IS NULL"):
+                    data=json.loads(item["data"])
+                    if data.get("fileId")==fid or data.get("mediaId") in aliases or item["id"] in legacy_materials:
+                        materials.append(item)
+                links=con.execute("SELECT * FROM file_catalog.links WHERE file_id=?",(fid,)).fetchall()
+                if not row and not materials and not links:
+                    raise Missing("No remaining file or associations")
+                if row and not row["deleted"]:
+                    src=_path(row["path"])
+                    if src.exists() and not src.is_file():
+                        raise Conflict("Canonical path is not a regular file")
+                    present=src.is_file()
+                    if missing_only and present:
+                        raise Conflict("Original file is present; refresh before deleting it")
+                    if not missing_only and not present:
+                        raise Conflict("Original file missing; refresh and choose cleanup missing references")
+                    if present and _sha(src)!=row["sha"]:
+                        raise Conflict("File changed externally; refresh and try again")
+                else:
+                    present=False
+                    if not missing_only:
+                        raise Conflict("Original file already unavailable; choose cleanup missing references")
+                owner_ids=set()
+                for item in materials:
+                    mid=item["id"]
+                    for link_row in con.execute("SELECT source_id FROM links WHERE target_id=? AND relation='reference'",(mid,)).fetchall():
+                        owner=con.execute("SELECT * FROM records WHERE id=? AND deleted_at IS NULL",(link_row["source_id"],)).fetchone()
+                        if owner:
+                            nodes.remove_material_link_tx(con,store._serialize(owner),mid,actor=nodes.ACTOR,source="filehub:delete-source")
+                            owner_ids.add(owner["id"])
+                        else:
+                            con.execute("DELETE FROM links WHERE source_id=? AND target_id=? AND relation='reference'",(link_row["source_id"],mid))
+                    remaining=con.execute("SELECT * FROM records WHERE id=?",(mid,)).fetchone()
+                    if remaining and not remaining["deleted_at"]:
+                        store._lifecycle_tx(con,mid,remaining["revision"],"delete",nodes.ACTOR,"filehub:delete-source",blocking_children="active")
+                    con.execute("DELETE FROM links WHERE source_id=? OR target_id=?",(mid,mid))
+                    if exists("material_assoc_meta"):
+                        con.execute("DELETE FROM material_assoc_meta WHERE ref_kind='material' AND ref_id=?",(mid,))
+                if exists("material_assoc_meta"):
+                    con.execute("DELETE FROM material_assoc_meta WHERE ref_kind='hub' AND ref_id=?",(fid,))
+                con.execute("DELETE FROM file_catalog.links WHERE file_id=?",(fid,))
+                con.execute("DELETE FROM file_catalog.shortcuts WHERE file_id=?",(fid,))
+                con.execute("DELETE FROM file_catalog.media_aliases WHERE file_id=?",(fid,))
+                if row:
+                    original=con.execute("SELECT original_path FROM file_catalog.retired_paths WHERE file_id=?",(fid,)).fetchone()
+                    original=original["original_path"] if original else row["path"]
+                    if present:
+                        dst=TRASH/(fid+".bin")
+                        if dst.exists(): raise Conflict("Trash entry already exists")
+                        os.replace(src,dst)
+                        moved=(src,dst)
+                        if _sha(dst)!=row["sha"]:
+                            raise Conflict("Original changed during deletion; retry after refreshing")
+                    state=1 if (TRASH/(fid+".bin")).is_file() else 2
+                    con.execute("INSERT OR REPLACE INTO file_catalog.retired_paths VALUES(?,?)",(fid,original))
+                    # Release the canonical pathname so the same filename can be
+                    # added later as a new independent File ID.
+                    retired="General/.retired/"+fid+"/"+Path(original).name
+                    con.execute("UPDATE file_catalog.files SET path=?,deleted=?,revision=revision+1,updated=? WHERE id=?",(retired,state,time.time(),fid))
+                    con.execute("DELETE FROM file_catalog.pending WHERE path=?",(original,))
+                    if exists("search","file_catalog"):
+                        con.execute("DELETE FROM file_catalog.search WHERE file_id=?",(fid,))
+                con.execute("INSERT INTO file_catalog.audit VALUES(?,?,?,?,?)",(uuid.uuid4().hex,fid,
+                    "cleanup-missing" if missing_only else "delete-source",
+                    json.dumps({"materials":len(materials),"links":len(links),"owners":sorted(owner_ids)},ensure_ascii=False),time.time()))
+                con.commit()
+            except BaseException:
+                con.rollback()
+                if moved and moved[1].is_file() and not moved[0].exists():
+                    os.replace(moved[1],moved[0])
+                raise
+    return {"id":fid,"removedMaterials":len(materials),"removedLinks":len(links),"sourceMovedToTrash":bool(moved),"missingOnly":missing_only}
+
 
 def shortcut(fid,folder,remove_id=None):
     with _lock:
@@ -942,6 +1091,7 @@ def act(payload):
     if a=="folder":return folder_create(payload["path"])
     if a=="move":return move(payload["id"],payload["path"],payload["revision"],payload.get("copy",False))
     if a=="edit":return edit(payload["id"],payload["revision"],payload["text"])
+    if a in ("delete-source","cleanup-missing"):return delete_source_and_links(payload["id"],payload.get("revision"),missing_only=a=="cleanup-missing",confirm=payload.get("confirm",False))
     if a in ("trash","restore","purge"):return lifecycle(payload["id"],payload["revision"],a,payload.get("confirm",False))
     if a in ("link","unlink"):return link(payload["id"],payload["targetType"],payload["targetId"],
                                           relation=payload.get("relation","related"),remove=(a=="unlink"))

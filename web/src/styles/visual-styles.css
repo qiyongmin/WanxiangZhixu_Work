@@ -94,6 +94,4 @@
   .visual-style-list { grid-template-columns: 1fr; }
   .toolbar-brand-chinese { font-size: var(--fs-h2); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .visual-style-option { transition: none; }
-}
+

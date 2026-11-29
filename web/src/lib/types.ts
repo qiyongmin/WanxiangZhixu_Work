@@ -506,6 +506,7 @@ export interface HubFile {
   size: number;
   revision: number;
   deleted: number;
+  missing?: boolean;
   displayName?: string;
   businessVersion?: string | null;
   tags?: string[];

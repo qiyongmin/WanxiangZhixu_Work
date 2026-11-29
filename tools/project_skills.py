@@ -25,6 +25,10 @@ FIELDS = {"name", "id", "description", "status", "scope", "triggers", "aliases"}
 LISTS = {"scope", "triggers", "aliases"}
 
 
+class StandaloneSkill(ValueError):
+    """Agent skill without the Work project registry metadata."""
+
+
 def frontmatter(path):
     contents = path.read_text(encoding="utf-8")
     chunks = contents.split("---", 2)
@@ -50,6 +54,8 @@ def frontmatter(path):
             values[key] = value
         else:
             values[key] = raw.strip("\"'")
+    if set(values) == {"name", "description"}:
+        raise StandaloneSkill(f"{path}: standalone agent skill")
     if set(values) != FIELDS:
         raise ValueError(f"{path}: missing fields {sorted(FIELDS-set(values))}")
     if not ID_RE.fullmatch(values["id"]):
@@ -74,7 +80,10 @@ def registry():
     out = []
     seen = set()
     for path in sorted(SKILLS.rglob("SKILL.md")):
-        data = frontmatter(path)
+        try:
+            data = frontmatter(path)
+        except StandaloneSkill:
+            continue
         if data["id"] in seen:
             raise ValueError(f"duplicate ID: {data['id']}")
         seen.add(data["id"])

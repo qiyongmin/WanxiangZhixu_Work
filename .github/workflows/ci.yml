@@ -44,7 +44,7 @@ jobs:
             tests.test_work_doctor tests.test_work_install_docs \
             tests.test_work_office_headless_smoke tests.test_work_housekeeping \
             tests.test_work_backup_private tests.test_work_v2_release_gate \
-            tests.test_work_v2_nodes tests.test_work_v2_materials \
+            tests.test_work_v2_nodes tests.test_work_v2_materials tests.test_work_file_delete \
             tests.test_work_v2_agent tests.test_work_folder_bridge \
             tests.test_work_portal_protocol tests.test_work_v11_skills_backup \
             tests.test_work_github_public -q
@@ -92,4 +92,4 @@ jobs:
       - name: Clone, initialize zero records, build, run localhost API and browser smoke
         env:
           KB_WORK_PLAYWRIGHT_PATH: ${{ runner.temp }}/kbw-browser/node_modules/playwright
-        run: python3 -m unittest tests.test_work_gitlab_fresh_clone -q
+        run: python3 -m unittest tests.test_work_gitlab_fresh_clone tests.test_work_file_delete_browser -q

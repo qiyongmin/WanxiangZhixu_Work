@@ -163,6 +163,4 @@
   .focus-preview-head .btn { min-height: 44px; }
   .focus-brief summary { flex-wrap: wrap; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .app-shell[data-focus="true"], .focus-attention-list > li { transition: none; }
-}
+

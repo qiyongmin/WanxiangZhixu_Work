@@ -104,6 +104,11 @@ def preview(body):
             "requiresConfirmation":True,"executesCode":False}
 
 def install(body):
+    from work_project_skill_workspace import locked
+    with locked():
+        return _install(body)
+
+def _install(body):
     plan=preview(body)
     if body.get("confirmation")!="Install this reviewed version":
         raise store.ResourceError("explicit_install_confirmation_required",403)
@@ -122,6 +127,8 @@ def install(body):
     moved=False
     installed=False
     try:
+        for directory in version.get('directories',[]):
+            (staging/store._clean_path(directory)).mkdir(parents=True,exist_ok=True)
         for rel,content in version["files"].items():
             dst=staging/rel
             dst.parent.mkdir(parents=True,exist_ok=True)
@@ -171,6 +178,11 @@ def deployments():
     return rows
 
 def rollback(body):
+    from work_project_skill_workspace import locked
+    with locked():
+        return _rollback(body)
+
+def _rollback(body):
     deployment_id=store._id(body.get("deploymentId"))
     if body.get("confirmation")!="Rollback this deployment":
         raise store.ResourceError("explicit_rollback_confirmation_required",403)
@@ -202,3 +214,69 @@ def rollback(body):
             os.replace(removed,target)
         raise
     return {"deploymentId":deployment_id,"state":"rolled_back","restoredPrevious":target.exists()}
+
+def uninstall(body):
+    """Move only an exact registered installed tree to a private recovery directory.
+    Unlike rollback, never restore an older unrelated target automatically.
+    """
+    from work_project_skill_workspace import locked,move_no_replace,read_tree
+    deployment_id=store._id(body.get("deploymentId"))
+    if body.get("confirmation")!="Uninstall this exact Skill":
+        raise store.ResourceError("explicit_uninstall_confirmation_required",403)
+    with locked():
+        with store._db() as db:
+            row=db.execute("SELECT * FROM deployments WHERE id=?",(deployment_id,)).fetchone()
+            if not row:raise store.ResourceError("deployment_not_found",404)
+            receipt=dict(row)
+            if receipt["state"]!="installed":raise store.ResourceError("deployment_not_active",409)
+            shared=db.execute("SELECT COUNT(*) FROM deployments WHERE target=? AND state='installed'",(receipt["target"],)).fetchone()[0]
+            if shared!=1:raise store.ResourceError("installation_target_shared_or_superseded",409)
+        target=Path(receipt["target"])
+        agent,scope=receipt["agent"],receipt["scope"]
+        if agent not in AGENTS:raise store.ResourceError("invalid_agent_or_scope")
+        if scope=="global":parent=_locate(agent,scope)
+        else:
+            parts=AGENTS[agent]
+            parent=_locate(agent,scope,str(target.parent.parents[len(parts)-1]))
+        if target.parent!=parent or not re.fullmatch(r"[a-z][a-z0-9-]{0,63}",target.name):
+            raise store.ResourceError("unsafe_target",403)
+        if body.get("expectedHash")!=receipt["installed_hash"]:
+            raise store.ResourceError("target_drifted",409)
+        removed=store.root()/"transactions"/deployment_id/"uninstalled"
+        removed.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+        if removed.is_symlink() or removed.parent.is_symlink():
+            raise store.ResourceError("unsafe_target",403)
+        # A previous interrupted move can be finalized only if the exact
+        # unchanged receipt tree is already in its unique recovery location.
+        def matches(folder):
+            if not folder.is_dir() or folder.is_symlink():return False
+            _,manifest=read_tree(folder)
+            actual={p:meta["sha256"] for p,meta in manifest["files"].items()}
+            return hashlib.sha256(json.dumps(actual,sort_keys=True).encode()).hexdigest()==receipt["installed_hash"]
+        if removed.exists():
+            if target.exists() or not matches(removed):raise store.ResourceError("uninstall_recovery_conflict",409)
+        else:
+            if not matches(target):raise store.ResourceError("target_drifted",409)
+            version=store.version_detail(receipt["version_id"])
+            _,manifest=read_tree(target)
+            expected=set(version.get("directories",[]))
+            for rel in version["files"]:
+                from pathlib import PurePosixPath
+                expected.update(p.as_posix() for p in PurePosixPath(rel).parents if p.as_posix()!=".")
+            if set(manifest["directories"])!=expected:
+                raise store.ResourceError("target_directory_drifted",409)
+            if removed.parent.stat().st_dev!=target.stat().st_dev:
+                raise store.ResourceError("uninstall_same_filesystem_required",503)
+            move_no_replace(target,removed)
+            if not matches(removed):
+                if not target.exists():move_no_replace(removed,target)
+                raise store.ResourceError("uninstall_verification_failed",409)
+        try:
+            with store._db() as db:
+                updated=db.execute("UPDATE deployments SET state='uninstalled' WHERE id=? AND state='installed'",(deployment_id,))
+                if updated.rowcount!=1:raise store.ResourceError("deployment_not_active",409)
+                store._audit(db,"skill_uninstalled",receipt["resource_id"],receipt["version_id"])
+        except BaseException:
+            if removed.exists() and not target.exists():move_no_replace(removed,target)
+            raise
+        return {"deploymentId":deployment_id,"state":"uninstalled","recoverable":True}

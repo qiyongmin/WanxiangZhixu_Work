@@ -115,6 +115,4 @@
   .l1-utility-rail .l1-quick-access .l1-icon-strip { max-width: 65vw; }
   .l1-explorer-metrics > span { flex: 1 1 90px; min-width: 0; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .l1-icon-strip [draggable="true"] { transition: none; }
-}
+

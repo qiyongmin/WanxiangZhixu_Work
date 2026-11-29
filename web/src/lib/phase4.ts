@@ -99,6 +99,23 @@ export async function fetchRefs(ids: string[], signal?: AbortSignal): Promise<Fi
   return merged;
 }
 
+/** Recheck disk and revision before asking for destructive confirmation. */
+export async function deleteFileAndLinks(id: string, title: string): Promise<{missingOnly:boolean;removedMaterials:number;removedLinks:number}|null> {
+  let detail: HubDetail | undefined;
+  try { detail = await fetchDetail(id); }
+  catch (error) { if (!(error instanceof ApiError && error.status===404)) throw error; }
+  const missing = !detail || Boolean(detail.missing || detail.deleted);
+  const prompt = missing
+    ? '找不到「'+title+'」的原文件。解除所有层级的文件关联并清理失效记录？不会删除其他文件。'
+    : '将「'+title+'」的原文件移入回收站，并解除所有层级的文件关联？文件可保留在回收站中，但不会自动恢复关联。';
+  if (!window.confirm(prompt)) return null;
+  const result = await postFileHub<{missingOnly:boolean;removedMaterials:number;removedLinks:number}>({
+    action:missing?'cleanup-missing':'delete-source',id,revision:detail?.revision??null,confirm:true,
+  }, {timeoutMs:LONG_TIMEOUT_MS});
+  for (const prefix of ['materials-v3:','materials:','filehub:','node:','tree','activity:','material-resource','resources:']) invalidate(prefix);
+  return result;
+}
+
 export const hubApi = {
   trash: (file: HubFile, confirm: boolean) =>
     postFileHub({ action: 'trash', id: file.id, revision: file.revision, confirm }),

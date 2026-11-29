@@ -458,8 +458,8 @@ class VideoRangeHandler(http.server.SimpleHTTPRequestHandler):
                 if not 0<length<=3_000_000:raise ValueError('Invalid request length')
                 payload=json.loads(self.rfile.read(length))
                 if not isinstance(payload,dict):raise ValueError('Invalid request')
-                if payload.get('action') not in ('link','unlink','tags','rename-tag'):
-                    self._send_json(403,{'ok':False,'error':'File content management is read-only in the web UI. Modify the canonical file in its Work storage folder.'});return
+                if payload.get('action') not in ('link','unlink','tags','rename-tag','delete-source','cleanup-missing'):
+                    self._send_json(403,{'ok':False,'error':'File editing is read-only in the web UI. Use the storage folder to modify content, or the explicit delete-source action to delete a file.'});return
                 data=file_hub.act(payload)
             self._send_json(200,{'ok':True,'data':data})
         except file_hub.Conflict as exc:self._send_json(409,{'ok':False,'error':str(exc)})
@@ -699,11 +699,21 @@ class VideoRangeHandler(http.server.SimpleHTTPRequestHandler):
                 self._send_json(403,{'ok':False,'code':'forbidden'},nosniff=True);return
             try:
                 version_id=(parse_qs(parsed.query).get('versionId') or [''])[0]
-                payload=work_resources.export_zip(version_id)
+                if (parse_qs(parsed.query).get('format') or [''])[0]=='standard':
+                    import work_skill_studio
+                    project_id=(parse_qs(parsed.query).get('projectSkillId') or [''])[0]
+                    if project_id:
+                        import work_project_skill_workspace
+                        payload,filename=work_skill_studio.pack_standard(work_project_skill_workspace.read_version(project_id,version_id))
+                    else:
+                        payload, filename=work_skill_studio.export_standard(version_id)
+                else:
+                    payload=work_resources.export_zip(version_id)
+                    filename='ai-resource-version.zip'
                 self.send_response(200)
                 self.send_header('Content-Type','application/zip')
                 self.send_header('X-Content-Type-Options','nosniff')
-                self.send_header('Content-Disposition','attachment; filename="ai-resource-version.zip"')
+                self.send_header('Content-Disposition',f'attachment; filename="{filename}"')
                 self.send_header('Cache-Control','no-store')
                 self.send_header('Content-Length',str(len(payload)))
                 self.end_headers()

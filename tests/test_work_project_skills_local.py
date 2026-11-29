@@ -117,5 +117,62 @@ class LocalProjectSkillEditing(unittest.TestCase):
         self.assertEqual(archived[0].read_text(),SKILL)
         self.assertFalse((self.root/".git").exists())
 
+    def test_v3_draft_apply_and_restore(self):
+        import work_project_skill_workspace as studio
+        before=studio.view("work.local-demo")
+        files=dict(before["files"])
+        files["references/example.md"]="# Updated"
+        files["references/nested/new.html"]="<h1>New</h1>"
+        draft=studio.save({"skillId":"work.local-demo","baseRevision":0,
+            "activeHash":before["activeHash"],"files":files,"directories":["references","empty/nested"]})
+        self.assertEqual(self.skill_file.read_text(),SKILL)
+        self.assertFalse((self.skill_file.parent/"references/nested/new.html").exists())
+        self.assertEqual(draft["draft"]["revision"],1)
+        with self.assertRaises(work_resources.ResourceError):
+            studio.apply({"skillId":"work.local-demo","baseRevision":1})
+        applied=studio.apply({"skillId":"work.local-demo","baseRevision":1,
+            "label":"2.0.0","confirmation":"Apply this Project Skill draft"})
+        self.assertIsNone(applied["draft"])
+        self.assertEqual((self.skill_file.parent/"references/example.md").read_text(),"# Updated")
+        self.assertTrue((self.skill_file.parent/"empty/nested").is_dir())
+        self.assertEqual(len(applied["versions"]),2)
+        old=applied["versions"][1]["id"]
+        restored=studio.restore_draft({"skillId":"work.local-demo","baseRevision":0,
+             "activeHash":applied["activeHash"],"versionId":old})
+        self.assertEqual(restored["draft"]["files"],before["files"])
+        self.assertEqual((self.skill_file.parent/"references/example.md").read_text(),"# Updated")
+
+    def test_v3_conflict_and_nested_path(self):
+        import work_project_skill_workspace as studio
+        info=studio.view("work.local-demo")
+        for path in ("../escape","AUX.txt","references/other/SKILL.md"):
+            with self.assertRaises(work_resources.ResourceError):
+                studio.save({"skillId":"work.local-demo","baseRevision":0,
+                   "activeHash":info["activeHash"],"files":{**info["files"],path:"x"},"directories":[]})
+        draft=studio.save({"skillId":"work.local-demo","baseRevision":0,
+            "activeHash":info["activeHash"],"files":{**info["files"],"references/a.md":"new"},"directories":[]})
+        (self.skill_file.parent/"references/example.md").write_text("External",encoding="utf-8")
+        with self.assertRaises(work_resources.ResourceError):
+            studio.apply({"skillId":"work.local-demo","baseRevision":draft["draft"]["revision"],
+                "confirmation":"Apply this Project Skill draft"})
+        self.assertEqual((self.skill_file.parent/"references/example.md").read_text(),"External")
+
+    def test_v3_project_recycle_bin_protects_and_restores(self):
+        import work_project_skill_trash as trash
+        (self.root/"AGENTS.md").write_text("Required: work.local-demo",encoding="utf-8")
+        self.assertFalse(trash.preview("work.local-demo")["canTrash"])
+        (self.root/"AGENTS.md").write_text("General instructions.",encoding="utf-8")
+        plan=trash.preview("work.local-demo")
+        self.assertTrue(plan["canTrash"])
+        result=trash.remove({"skillId":"work.local-demo","activeHash":plan["activeHash"],
+          "confirmation":"Move this Project Skill to Recycle Bin"})
+        self.assertFalse(self.skill_file.exists())
+        self.assertTrue(result["trashed"])
+        self.assertEqual(len(project_skills.registry()["skills"]),0)
+        trash.restore({"skillId":"work.local-demo","baseRevision":result["revision"]})
+        self.assertEqual(self.skill_file.read_text(),SKILL)
+        self.assertEqual((self.skill_file.parent/"references/example.md").read_text(),"# Original reference")
+        self.assertEqual(trash.list_trash(),[])
+
 if __name__=="__main__":
     unittest.main()

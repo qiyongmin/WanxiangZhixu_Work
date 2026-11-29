@@ -40,6 +40,7 @@
   content:'';position:absolute;inset:auto 8px 0;height:2px;background:var(--ink-focus);border-radius:2px;
   transform-origin:center;animation:work-tab-in 170ms ease-out both;
 }
+/* The accent travels with the selected segment, including keyboard navigation. */
 /* Shared track for the URL-backed workspace views. */
 :root .app-shell :is(.l1-project-canvas .l1-canvas-tabs,.workspace-tab-tools .focus-tabs) {
   --segment:clamp(78px,8vw,108px);--step:0;
@@ -52,6 +53,8 @@
 :root .app-shell :is(.l1-canvas-tabs,.focus-tabs):has(>button.is-active)::before{
   content:'';position:absolute;pointer-events:none;inset:3px auto 3px 3px;width:var(--segment);
   transform:translateX(calc(var(--step)*100%));border-radius:7px;background:var(--surface);
+  background-image:linear-gradient(var(--accent),var(--accent));
+  background-repeat:no-repeat;background-size:calc(100% - 20px) 2px;background-position:center bottom;
   box-shadow:inset 0 0 0 1px var(--border),0 1px 4px #14213318;transition:transform 210ms cubic-bezier(.22,.75,.25,1);
 }
 :root .app-shell :is(.l1-project-canvas .l1-canvas-tabs,.workspace-tab-tools .focus-tabs)>button:is(.tab,.l1-panel-button){
@@ -59,7 +62,7 @@
   background:transparent;border:0;box-shadow:none;font-size:13px;white-space:nowrap;
 }
 :root .app-shell :is(.l1-canvas-tabs,.focus-tabs)>button.is-active::after{display:none}
-@media(prefers-reduced-motion:reduce){:root .app-shell :is(.l1-canvas-tabs,.focus-tabs)::before{transition:none}}
+
 :root .app-shell .l1-canvas-workstreams + .l1-canvas-panel-heading{
   margin-top:24px;padding-top:17px;border-top:1px solid var(--border);
 }
@@ -93,6 +96,101 @@
 .app-shell .kbw-journal-composer{gap:7px}
 .app-shell .kbw-journal-composer :is(.event-properties,.event-formatting,.kbw-journal-references)>summary{cursor:pointer;font-size:.82rem;color:var(--text-muted);padding:4px 0}
 .app-shell .kbw-journal-editor-body{min-height:clamp(230px,42vh,520px)}
+/* Interactive surfaces use the same focus color as the project tabs. */
+.app-shell :is(.l1-canvas-workstream-card, .l1-dock-tool, .tree-label, .btn,
+  .notebook-section-tabs button, .notebook-page-row button, summary):focus-visible {
+  outline:2px solid var(--focus-ring);
+  outline-offset:-2px;
+}
+
+.palette-option.is-active,
+.kanban-column.is-over .column-cards {
+  box-shadow:inset 3px 0 var(--accent);
+}
+
+@media (hover:hover) and (pointer:fine) {
+  .app-shell :is(.tree-row, .notebook-page-row, .focus-brief > summary,
+    .focus-additional-details > summary):hover {
+    background-color:color-mix(in srgb,var(--accent) 7%,transparent);
+  }
+  .app-shell .kanban-card:not(.is-dragging,.is-overlay):is(:hover,:focus-within) {
+    outline:1px solid var(--lane-ink,var(--accent));
+    outline-offset:-1px;
+  }
+}
+
+
+.app-shell :is(.l1-canvas-workstream-card,.l1-dock-tool,.btn:not(:disabled)) {
+  transition:translate 150ms ease-out,background-color 140ms,border-color 140ms;
+}
+@media (hover:hover) and (pointer:fine) {
+  .app-shell .l1-canvas-workstream-card:hover { translate:0 -2px; }
+  .app-shell .l1-dock-tool:not(:disabled):hover { translate:0 -1px; }
+}
+.app-shell :is(.btn,.l1-dock-tool):enabled:active { translate:0 1px; }
+.notice-host .notice { animation:work-feedback-in 160ms ease-out; }
+.modal-palette .palette { animation:work-feedback-in 150ms ease-out; }
+
+.app-shell a.l1-canvas-workstream-card:is(:hover,:focus-visible) { text-decoration:none; }
+.app-shell .task-filter-trigger:enabled:active,
+.menu-wrap .menu-item:enabled:active {
+  translate:0 1px;
+}
+.menu-wrap > button[aria-expanded=true] {
+  background-color:var(--accent-bg);
+  color:var(--accent-text);
+  box-shadow:inset 0 0 0 1px var(--accent);
+}
+.menu-wrap > .menu, .compact-shortcuts[open] > .l1-quick-access {
+  animation:work-menu-open 145ms ease-out;
+}
+@keyframes work-menu-open {
+  from { opacity:0; translate:0 -3px; }
+  to { opacity:1; translate:0 0; }
+}
+.menu-wrap .menu-item:enabled:is(:hover,:focus-visible) {
+  background-color:var(--accent-bg);
+  box-shadow:inset 2px 0 var(--accent);
+}
+.compact-shortcuts > summary::after {
+  content:'';
+  width:6px;
+  height:6px;
+  margin-inline:3px;
+  border:solid currentColor;
+  border-width:0 1.5px 1.5px 0;
+  rotate:45deg;
+  transition:rotate 150ms ease-out;
+}
+.compact-shortcuts[open] > summary::after { rotate:225deg; }
+@keyframes work-feedback-in {
+  from { opacity:0; translate:0 4px; }
+  to { opacity:1; translate:0 0; }
+}
+/* Task toolbar: quiet outlines at rest, accent reserved for open or applied filters. */
+.app-shell .board-filter-group { border:0; gap:6px; padding:0; }
+.app-shell .task-filter-menu .btn.task-filter-trigger,
+.app-shell .task-filters .task-mobile-filter-toggle,
+.app-shell .kanban-viewbar .done-history-button,
+.app-shell .board-filter-group .l1-source-filter select {
+  border:1px solid var(--border); border-radius:6px; background:var(--surface);
+  box-shadow:none; color:var(--text); font:inherit; font-size:13px; font-weight:550;
+  min-height:32px; padding:4px 9px; line-height:1.25;
+}
+.app-shell .task-filter-chevron {
+  width:6px; height:6px; font-size:0; border:solid currentColor;
+  border-width:0 1.5px 1.5px 0; rotate:45deg; align-self:center;
+  margin:-3px 2px 0 4px; transition:rotate 140ms;
+}
+.app-shell [aria-expanded=true] > .task-filter-chevron { rotate:225deg; margin-top:3px; }
+.app-shell .task-filter-menu .task-filter-trigger:is(:hover,[aria-expanded=true],.has-selection),
+.app-shell .kanban-viewbar .done-history-button:is(:hover,[aria-pressed=true]) {
+  background:var(--accent-bg); border-color:var(--accent); color:var(--accent-text);
+}
+@media(pointer:coarse) {
+  .app-shell .task-filter-menu .btn.task-filter-trigger,.app-shell .task-filters .task-mobile-filter-toggle,
+  .app-shell .kanban-viewbar .done-history-button,.app-shell .board-filter-group .l1-source-filter select {min-height:44px;}
+}
 @keyframes work-tab-in {from{transform:scaleX(.3);opacity:.35}to{transform:scaleX(1);opacity:1}}
 @media(pointer:coarse){.app-shell .board-filter-group select,.app-shell .task-filter-options .btn,.app-shell .kbw-journal-sidebar .kbw-journal-new,.app-shell .kbw-journal-empty .kbw-journal-new{min-height:44px;}}
-@media(prefers-reduced-motion:reduce){.app-shell :is(.tabs,.l1-canvas-tabs) *::after{animation:none!important;}.app-shell :is(.tabs,.l1-canvas-tabs) button{transition:none;}}
+

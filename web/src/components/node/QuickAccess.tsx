@@ -9,6 +9,7 @@ import { Icon } from '../icons';
 import { AppLink } from '../AppLink';
 import { nodePath } from '../../lib/router';
 import { OverlayDialog } from '../OverlayDialog';
+import { DisclosureMenu } from '../Menu';
 import { ShortcutIcon, visualShortcutKind } from './ShortcutIcon';
 
 const KINDS: Array<{ id: ResourceLinkKind; title: string; short: string }> = [
@@ -124,8 +125,8 @@ export function QuickAccess({ node, inherited = false }: { node: NodeDTO; inheri
     touchStart.current = null;
     if (!start || inherited || busy || editing) return;
     const point = event.changedTouches[0];
-    if (!point || Math.abs(point.clientX - start.x) < 22 ||
-        Math.abs(point.clientX - start.x) < Math.abs(point.clientY - start.y)) return;
+    if (!point || Math.abs(point.clientY - start.y) < 22 ||
+        Math.abs(point.clientY - start.y) < Math.abs(point.clientX - start.x)) return;
     const endElement = document.elementFromPoint(point.clientX, point.clientY);
     const target = endElement?.closest<HTMLElement>('[data-shortcut-id]')?.dataset.shortcutId;
     if (!target || target === start.id) return;
@@ -204,7 +205,7 @@ export function QuickAccess({ node, inherited = false }: { node: NodeDTO; inheri
   useEffect(() => { notifyDraftChange(); }, [dirty]);
 
   return (
-    <details className="compact-shortcuts"><summary><Icon name="folder" size={15}/> Quick Access</summary>
+    <DisclosureMenu className="compact-shortcuts"><summary><Icon name="folder" size={15}/> Quick Access</summary>
     <section className={inherited ? "l1-quick-access is-inherited" : "l1-quick-access"}
       aria-label={inherited ? "Inherited Quick Access" : "Quick Access"}>
       <div className="l1-shortcut-dock">
@@ -214,7 +215,8 @@ export function QuickAccess({ node, inherited = false }: { node: NodeDTO; inheri
         <div className="l1-icon-strip" role="group" aria-label="Quick Access shortcuts">
           {items.map((item) => {
             const label = item.kind === 'folder' ? `Open Explorer: ${item.title}` : `Open ${item.title} in new tab`;
-            const icon = <ShortcutIcon kind={item.kind} target={item.target}/>;
+            const icon = <><span className="qa-row-icon"><ShortcutIcon kind={item.kind} target={item.target}/></span>
+              <span className="qa-row-meta"><strong>{item.title}</strong><small>{shortcutTypeLabel(item)}</small>{item.kind === 'folder' && <span className="qa-row-target">{item.target}</span>}</span></>;
             return item.kind === 'folder'
               ? <button type="button" key={item.id} data-shortcut-id={item.id} data-shortcut-kind={item.kind}
                   className="l1-shortcut-icon" aria-label={label} title={`${item.title} · ${shortcutTypeLabel(item)} · ${item.target}`}
@@ -265,15 +267,15 @@ export function QuickAccess({ node, inherited = false }: { node: NodeDTO; inheri
             <span className="l1-manager-icon"><ShortcutIcon kind={item.kind} target={item.target}/></span>
             <div className="l1-manager-meta">
               <strong>{item.title}</strong>
-              <span>{shortcutTypeLabel(item)} · {item.target}</span>
+              <span>{shortcutTypeLabel(item)}{item.kind === 'folder' && ` · ${item.target}`}</span>
             </div>
             <div className="l1-manager-actions">
               <button type="button" className="btn" disabled={busy || items[0]?.id === item.id}
-                aria-label={`Move ${item.title} left`}
-                onClick={() => void reorder(item.id, items[items.findIndex((e) => e.id === item.id) - 1]?.id ?? item.id)}>←</button>
+                aria-label={`Move ${item.title} up`}
+                onClick={() => void reorder(item.id, items[items.findIndex((e) => e.id === item.id) - 1]?.id ?? item.id)}>↑</button>
               <button type="button" className="btn" disabled={busy || items[items.length - 1]?.id === item.id}
-                aria-label={`Move ${item.title} right`}
-                onClick={() => void reorder(item.id, items[items.findIndex((e) => e.id === item.id) + 1]?.id ?? item.id)}>→</button>
+                aria-label={`Move ${item.title} down`}
+                onClick={() => void reorder(item.id, items[items.findIndex((e) => e.id === item.id) + 1]?.id ?? item.id)}>↓</button>
               {item.kind === 'folder' ? <button type="button" className="btn"
                 onClick={() => void copyPath(item.target)}>Copy path</button> : null}
               <button type="button" className="btn" disabled={busy}
@@ -319,6 +321,6 @@ export function QuickAccess({ node, inherited = false }: { node: NodeDTO; inheri
         <button type="button" className="btn" aria-label="Dismiss Quick Access error"
           onClick={() => setError(null)}>×</button>
       </div> : null}
-    </section></details>
+    </section></DisclosureMenu>
   );
 }

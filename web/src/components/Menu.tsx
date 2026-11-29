@@ -2,6 +2,25 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 import { pushOverlay } from '../lib/keyboard';
 import { Icon, type IconName } from './icons';
 
+export function DisclosureMenu({ className, children }: { className: string; children: ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const dismiss = (event: PointerEvent) => {
+      const details = ref.current;
+      if (details?.open && !event.composedPath().includes(details)) details.open = false;
+    };
+    document.addEventListener('pointerdown', dismiss, true);
+    return () => document.removeEventListener('pointerdown', dismiss, true);
+  }, []);
+  return <details ref={ref} className={className} onKeyDown={event => {
+    if (event.key === 'Escape' && event.currentTarget.open && event.currentTarget.contains(event.target as Node)) {
+      event.stopPropagation();
+      event.currentTarget.open = false;
+      event.currentTarget.querySelector('summary')?.focus();
+    }
+  }}>{children}</details>;
+}
+
 export interface MenuEntry {
   key: string;
   label: string;

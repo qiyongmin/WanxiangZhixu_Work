@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { describeError } from '../../lib/errors';
 import { L, L4 } from '../../lib/labels';
-import { fetchFiles, fetchRefs } from '../../lib/phase4';
+import { fetchFiles, fetchRefs, deleteFileAndLinks } from '../../lib/phase4';
 import { fileUrl, formatSize } from '../../lib/preview';
 import { formatMaterialCreatedAt } from '../../lib/materialTime';
 import { invalidate, useQuery } from '../../lib/queryCache';
@@ -14,13 +14,14 @@ import { PreviewContent, type PreviewTarget } from '../preview/PreviewDrawer';
 import { MaterialFormatIcon } from '../materials/MaterialFormatIcon';
 import { navigate, nodePath, useAppPath } from '../../lib/router';
 
-/** Global File Hub is now a read-only index of canonical Work library files.
- * To update any Office or other document, use Windows Explorer in its actual
- * server-side folder. The website never uploads/restores/deletes file bytes. */
+/** Canonical file index: read-only content preview, explicit source retirement and missing-link cleanup. */
 export function FileHubPage() {
   const routePath = useAppPath();
   const requestedPreview = new URLSearchParams(routePath.split('?')[1] ?? '').get('preview');
   const [trash, setTrash] = useState(false);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState<string|null>(null);
+  const [notice,setNotice]=useState<string|null>(null);
   const [search, setSearch] = useState('');
   const [refs, setRefs] = useState<FileRefs | null>(null);
   const [open, setOpen] = useState<{ id: string; view: 'history' | 'preview'; maximize?: boolean } | null>(null);
@@ -62,9 +63,18 @@ export function FileHubPage() {
       Boolean(current.maximize) === maximize ? null : { id: file.id, view, maximize });
   };
 
+  async function removeSource(file: HubFile) {
+    if(busy) return;
+    setBusy(true);setError(null);setNotice(null);
+    try {
+      const result=await deleteFileAndLinks(file.id,file.name);
+      if(result){closePreview();setNotice(result.missingOnly?'失效文件及全部关联已清理':'原件已移入回收站，全部关联已解除');}
+    } catch (failure) {setError(describeError(failure));invalidate('filehub:');}
+    finally {setBusy(false);}
+  }
   const row = (file: HubFile) => {
     const current = active?.id === file.id;
-    const target: PreviewTarget = { kind: 'file', fileId: file.id, name: file.name, size: file.size };
+    const target: PreviewTarget = { kind: 'file', fileId: file.id, name: file.name, size: file.size, missing:file.missing };
     const refList = refs?.[file.id] ?? [];
     return <li className="material-compact-item" key={file.id} data-file-id={file.id}>
       <div className="material-compact-row">
@@ -75,14 +85,14 @@ export function FileHubPage() {
             {file.businessVersion ? file.businessVersion + ' · ' : ''}
             Revision {file.revision} · {formatSize(file.size)}
             {formatMaterialCreatedAt(file.created) ? ` · 添加 ${formatMaterialCreatedAt(file.created)}` : ''}
-            {refList.length ? ` · ${refList.length} linked work items` : ''}
+            {refList.length ? ` · ${refList.length} linked work items` : ''}{!trash&&file.missing?' · 原件缺失':''}
           </span>
         </div>
         <div className="material-compact-actions" role="group" aria-label={`File actions: ${file.name}`}>
           {!trash ? <>
             <button type="button" className="material-icon-btn" title="预览" aria-label={`Preview: ${file.name}`}
               onClick={() => toggle(file, 'preview')}><Icon name="eye" size={17}/></button>
-            <OpenStorageLocation fileId={file.id} name={file.name}/>
+            {!file.missing&&<OpenStorageLocation fileId={file.id} name={file.name}/>}
           </> : null}
           <button type="button" className="material-icon-btn" title="版本历史（只读）"
             aria-label={`Version history: ${file.name}`} onClick={() => toggle(file, 'history')}>
@@ -94,9 +104,10 @@ export function FileHubPage() {
             <a href={`/app/files?preview=${encodeURIComponent(file.id)}`} target="_blank"
               className="material-icon-btn" rel="noopener noreferrer" title="在新标签页打开"
               aria-label={`Open in new tab: ${file.name}`}><Icon name="open" size={17}/></a>
-            <a href={fileUrl(file.id, 'download')} download={file.name}
+            {!file.missing&&<a href={fileUrl(file.id, 'download')} download={file.name}
               className="material-icon-btn" title="下载原件"
-              aria-label={`Download: ${file.name}`}><Icon name="download" size={17}/></a>
+              aria-label={`Download: ${file.name}`}><Icon name="download" size={17}/></a>}
+            <button type="button" className="btn btn-danger" disabled={busy} onClick={()=>void removeSource(file)}>{file.missing?'清理失效关联…':'删除原件及全部关联…'}</button>
           </> : null}
         </div>
       </div>
@@ -108,7 +119,7 @@ export function FileHubPage() {
         <div className="materials-preview-head"><strong>{file.name} · Read-only preview</strong>
           <button type="button" className="btn" onClick={closePreview}>Close preview</button></div>
         <PreviewContent key={file.id + String(active.maximize)} target={target}
-          inlineControls={false} initialMaximized={active.maximize === true}/>
+          inlineControls={false} verifySource initialMaximized={active.maximize === true}/>
       </section> : null}
     </li>;
   };
@@ -116,7 +127,7 @@ export function FileHubPage() {
   return <section className="page filehub-compact-page" aria-labelledby="page-title">
     <div className="filehub-compact-heading">
       <div><h1 id="page-title">{L4.filesHeading}</h1>
-        <p className="muted">文件在 KB_Work/library 中统一管理。这里仅提供预览、版本记录及定位存储目录；不修改文件内容。</p>
+        <p className="muted">文件内容只读预览；可删除原件并解除全部关联，或清理磁盘上已不存在的文件。</p>
       </div>
       <button type="button" className="btn" onClick={() => invalidate('filehub:')}>刷新文件索引</button>
     </div>
@@ -132,6 +143,7 @@ export function FileHubPage() {
         <input type="search" placeholder="搜索文件名或目录" value={search} onChange={(event) => setSearch(event.target.value)} />
       </label>
     </div>
+    {error&&<p role="alert" className="error-text">{error}</p>}{notice&&<p role="status">{notice}</p>}
     {files.status === 'error' && !files.data ? <p role="alert" className="error-text">文件索引加载失败：{describeError(files.error)}</p> : null}
     {!files.data && files.status !== 'error' ? <p className="muted" role="status">{L.loading}</p> : null}
     {files.data && visible.length === 0 ? <p className="muted">没有匹配的文件。</p> : null}

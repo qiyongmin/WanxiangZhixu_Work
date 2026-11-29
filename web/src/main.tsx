@@ -53,6 +53,7 @@ import './styles/ui-layout-precision.css';
 import './styles/notebook-v35-rich.css';
 import './styles/notebook-v35-borders.css';
 import './styles/resources-hub-v1.css';
+import './styles/skill-studio-v3.css';
 import './styles/prompt-notebook-v2.css';
 import './styles/resources-workspaces-v2.css';
 import './styles/agent-journal-v2.css';

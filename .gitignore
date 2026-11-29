@@ -159,6 +159,12 @@
 !/tools/work_resource_import.py
 !/tools/work_resource_deploy.py
 !/tools/work_resource_api.py
+!/tools/work_skill_studio.py
+!/tools/work_project_skill_workspace.py
+!/tools/work_project_skill_trash.py
+!/tools/work_skill_upstream.py
+!/tools/work_skill_interactive.py
+!/tools/work_skill_preview_runner.cjs
 !/tools/work_resources_cli.py
 !/tools/work_resources_mcp.py
 # Historical operator verifier remains tracked for compatibility; no longer invoked by the personal UI/API.
@@ -198,6 +204,8 @@
 !/tests/test_work_v11_skills_backup.py
 !/tests/test_work_portal_protocol.py
 !/tests/test_work_resources_hub.py
+!/tests/test_work_skill_studio.py
+!/tests/work_skill_studio.browser.cjs
 !/tests/test_work_prompt_notebook.py
 !/tests/test_work_resources_http.py
 !/tests/test_work_resources_project_skills.py
@@ -223,6 +231,9 @@
 !/tests/test_work_github_public.py
 !/tests/test_work_v2_agent.py
 !/tests/test_work_v2_materials.py
+!/tests/test_work_file_delete.py
+!/tests/test_work_file_delete_browser.py
+!/tests/work_file_delete.browser.cjs
 !/tests/test_work_materials_v40.py
 !/tests/work_materials_v40.browser.cjs
 !/tests/test_work_materials_v40_browser.py

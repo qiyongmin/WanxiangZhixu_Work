@@ -6,9 +6,10 @@ import { formatMaterialCreatedAt } from '../../lib/materialTime';
 import { afterWrite } from '../../lib/nodeData';
 import { fileUrl, formatSize } from '../../lib/preview';
 import { invalidate, useQuery } from '../../lib/queryCache';
-import { fetchFiles } from '../../lib/phase4';
+import { fetchFiles, deleteFileAndLinks } from '../../lib/phase4';
 import type { FileRefs, HubFile, MaterialsView, NodeDTO, NodeResult } from '../../lib/types';
 import { AppLink } from '../AppLink';
+import { DisclosureMenu } from '../Menu';
 import { Icon } from '../icons';
 import { ModalDialog } from '../ModalDialog';
 import { useAppPath, navigate, nodePath } from '../../lib/router';
@@ -206,10 +207,15 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
     } catch {setError('无法保存文件顺序');}
   }
   async function trashFile(entry:Entry){
-    if(!entry.fileId || entry.fileRevision==null || !window.confirm('将「'+entry.title+'」的原文件移入回收站？所有引用处都会受影响，可从 Files 回收站恢复。')) return;
-    setBusy(true);
-    try {await postFileHub({action:'trash',id:entry.fileId,revision:entry.fileRevision,confirm:true});setExtra([]);reload();setInfo('原文件已移入回收站');}
-    catch(failure){setError(describeError(failure));}
+    if(!entry.fileId || busy) return;
+    setBusy(true);setError(null);
+    try {
+      const result=await deleteFileAndLinks(entry.fileId,entry.title);
+      if(result){setExtra([]);setSelectedKey(null);setPanelFull(false);setLightbox(null);setChecked(new Set());
+        if(requestedPreview) navigate(nodePath(node.id,'materials'),{replace:true});
+        reload();setInfo(result.missingOnly?'失效文件及全部 Materials 关联已清理':'原文件已移入回收站，全部 Materials 关联已解除');}
+    }
+    catch(failure){setError(describeError(failure));setExtra([]);reload();}
     finally{setBusy(false);}
   }
   function groupIsOpen(group: GroupList[number]) {
@@ -441,16 +447,16 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
       <div className="materials-v3-add">
         <input className="visually-hidden" type="file" ref={fileInput} aria-label="Choose new Material file"
           disabled={busy} onChange={e=>void upload(e.target.files?.[0])}/>
-        <details className="material-tools"><summary className="btn btn-primary"><Icon name="plus" size={15}/> 添加资料</summary><div>
+        <DisclosureMenu className="material-tools"><summary className="btn btn-primary"><Icon name="plus" size={15}/> 添加资料</summary><div>
         <button className="btn" type="button" disabled={busy||Boolean(node.archivedAt)||legacyBackend} onClick={()=>fileInput.current?.click()}><Icon name="plus" size={15}/> 添加文件</button>
         <button className="btn" type="button" disabled={busy||Boolean(node.archivedAt)||legacyBackend} onClick={()=>setPickOpen(true)}><Icon name="open" size={15}/> 关联已有</button>
-        <button className="btn" type="button" disabled={busy||Boolean(node.archivedAt)||legacyBackend} onClick={()=>setLinkOpen(true)}>添加链接</button></div></details>
+        <button className="btn" type="button" disabled={busy||Boolean(node.archivedAt)||legacyBackend} onClick={()=>setLinkOpen(true)}>添加链接</button></div></DisclosureMenu>
       </div>
     </header>
     <div className="materials-v3-toolbar">
       <label className="materials-v3-search"><Icon name="search" size={16}/><span className="visually-hidden">搜索 Materials</span>
         <input type="search" value={search} placeholder="搜索文件名、标签、描述、来源…" onChange={e=>setSearch(e.target.value)}/></label>
-      <details className="quiet-filters"><summary className="btn">筛选与排序{[format,source,purposeFilter,tagFilter].filter(Boolean).length ? ' · '+[format,source,purposeFilter,tagFilter].filter(Boolean).length : ''}</summary>
+      <DisclosureMenu className="quiet-filters"><summary className="btn">筛选与排序{[format,source,purposeFilter,tagFilter].filter(Boolean).length ? ' · '+[format,source,purposeFilter,tagFilter].filter(Boolean).length : ''}</summary>
       <div className="quiet-filter-fields"><label>格式 <select aria-label="Material format" value={format} onChange={e=>setFormat(e.target.value)}>
         <option value="">全部</option>{['pdf','docx','xlsx','pptx','html','md','png','jpg','txt'].map(x=><option key={x} value={x}>{x.toUpperCase()}</option>)}
       </select></label>
@@ -467,13 +473,13 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
       <label>排序 <select aria-label="Material sort" value={sort} onChange={e=>setSort(e.target.value)}>
         <option value="created">添加时间 ↓</option><option value="name">文件名 A–Z</option><option value="updated">内容更新 ↓</option>
       </select></label>
-      </div></details>
+      </div></DisclosureMenu>
       {[[format,setFormat],[source,setSource],[purposeFilter,setPurposeFilter],[tagFilter,setTagFilter]].map(([value,clear],i)=>typeof value==='string' && value && typeof clear==='function' ? <button key={i} type="button" className="btn quiet-chip" onClick={()=>clear('')} aria-label={'清除'+['格式','来源','用途','标签'][i]+'筛选'}>{['格式','来源','用途','标签'][i]} · {value} ×</button>:null)}
 
-      <details className="material-tools"><summary className="btn">管理</summary><div>
+      <DisclosureMenu className="material-tools"><summary className="btn">管理</summary><div>
       <button type="button" className="btn" disabled={legacyBackend} onClick={()=>setTagManagerOpen(true)}>管理 Tags</button>
       <button type="button" className="btn" onClick={()=>{reload();setExtra([]);}}>刷新</button>
-      <button type="button" className="btn" disabled={legacyBackend} aria-pressed={batch} onClick={()=>{setBatch(v=>!v);setChecked(new Set());}}>{batch ? "退出多选" : "多选"}</button></div></details>
+      <button type="button" className="btn" disabled={legacyBackend} aria-pressed={batch} onClick={()=>{setBatch(v=>!v);setChecked(new Set());}}>{batch ? "退出多选" : "多选"}</button></div></DisclosureMenu>
     </div>
     {batch ? <div className="materials-v3-batch" role="toolbar" aria-label="Bulk Material actions">
       <strong>已选择 {selectedFiles.length}</strong>
@@ -496,7 +502,7 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
     <div ref={workspaceRef} style={{'--materials-list-ratio': listWidth+'%'} as CSSProperties}
       className={`materials-v3-workspace ${selected?'has-preview':''} ${panelFull?'is-full':''}`}>
       <div className="materials-v3-list-area">
-        {lightbox && galleryItems.length>0 && <MaterialLightbox initial={lightbox.key} origin={lightbox.origin} items={galleryItems} onClose={()=>setLightbox(null)} onPreview={entry=>choose(entry)}/>}
+        {lightbox && galleryItems.length>0 && <MaterialLightbox initial={lightbox.key} origin={lightbox.origin} items={galleryItems} onClose={()=>setLightbox(null)} onPreview={entry=>choose(entry)} onDelete={entry=>{setLightbox(null);void trashFile(entry);}} deleteDisabled={busy||legacyBackend}/>}
         <div className="materials-v3-summary"><button className="btn" type="button" aria-label="切换画廊视图" aria-pressed={gallery} onClick={()=>setGallery(!gallery)}>{gallery?'切换列表':'切换画廊'}</button><strong>{query.data?.total ?? 0} 份关联资料</strong><label>分组 <select value={grouping} onChange={e=>setGrouping(e.target.value)}><option value="level">Level</option><option value="type">文件类型</option><option value="date">修改日期</option></select></label></div>
         {sections.map(section=>{
           const group=section;
@@ -550,7 +556,7 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
                   <div className="materials-v3-row-actions" role="group" aria-label={`File actions: ${entry.title}`}>
                     {gallery && !selected && entry.fileId && !entry.missing && <OpenNativeFile fileId={entry.fileId} name={entry.title}/>} 
                     {entry.fileId&&!entry.missing?<OpenStorageLocation fileId={entry.fileId} name={entry.title}/>:null}
-                    <details className="materials-v3-more">
+                    <DisclosureMenu className="materials-v3-more">
                       <summary className="material-icon-btn" title="更多操作" aria-label={`More actions: ${entry.title}`}><Icon name="more" size={17}/></summary>
                       <div className="materials-v3-menu">
                         {(!gallery||selected)&&entry.fileId&&!entry.missing?<OpenNativeFile fileId={entry.fileId} name={entry.title}/>:null}
@@ -560,14 +566,14 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
                         {entry.fileId?<button type="button" onClick={()=>choose(entry,'preview',true)}>最大化预览</button>:null}
                         {entry.fileId?<a href={nodePath(node.id,'materials')+'?preview='+encodeURIComponent(entry.material?.id??entry.fileId)} target="_blank" rel="noopener noreferrer">新标签页</a>:null}
                         {download&&!entry.missing?<a href={download} download={entry.fileName}>下载原件</a>:null}
-                        {!group.inherited && entry.fileId && !entry.missing && entry.fileRevision!=null && <button type="button" disabled={busy||legacyBackend} onClick={()=>void trashFile(entry)}>删除原文件…</button>}
+                        {entry.fileId?.startsWith('file_') && <button type="button" disabled={busy||legacyBackend} onClick={()=>void trashFile(entry)}>{entry.missing?'清理失效文件及全部关联…':'删除原文件及全部关联…'}</button>}
                         {!group.inherited?<button type="button" aria-label={`解除关联: ${entry.title}`} disabled={busy||legacyBackend} onClick={()=>{setChecked(new Set([key]));setConfirmRemove(true);}}>解除当前关联（保留原件）</button>:null}
                         {group.inherited && group.level===1 && entry.sourceId?<button type="button" aria-label={`解除来源 L1 关联: ${entry.title}`}
                           disabled={busy||legacyBackend} onClick={()=>setConfirmSource({entry,inherited:true})}>
                           解除来源 L1 关联（保留原件）</button>:null}
                         {group.inherited && entry.sourceId?<AppLink to={nodePath(entry.sourceId,'materials')}>前往来源管理</AppLink>:null}
                       </div>
-                    </details>
+                    </DisclosureMenu>
                   </div>
                 </div>
               </li>;
@@ -604,9 +610,9 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
               onClick={()=>setPanelTab(key)}>{title}</button>)}
         </div>
         <div className="materials-v3-panel-body">
-          {panelTab==='preview' && selected.entry.target ? <PreviewContent key={selected.entry.key} target={selected.entry.target} inlineControls={false}/>:null}
+          {panelTab==='preview' && selected.entry.target ? <><PreviewContent key={selected.entry.key} target={selected.entry.target} inlineControls={false} verifySource/>{selected.entry.fileId?.startsWith('file_') && <button className="btn btn-danger" type="button" disabled={busy||legacyBackend} onClick={()=>void trashFile(selected.entry)}>{selected.entry.missing?'清理失效文件及全部关联…':'删除原文件 / 清理失效关联…'}</button>}</>:null}
           {panelTab==='details'?<div className="materials-v3-details">
-            <p className="muted">文件原件始终只读。Purpose/Description 属于本层级关联，Tags 属于整个文件。</p>
+            <p className="muted">文件内容只读预览，可单独删除原件或清理失效关联。Purpose/Description 属于本层级关联，Tags 属于整个文件。</p>
             <dl>
               <div><dt>所属层级</dt><dd>L{selected.entry.sourceLevel ?? node.depth} · {selected.inherited?'Inherited':'Direct'}</dd></div>
               <div><dt>来源</dt><dd>{selected.entry.sourceTitle ?? node.title}</dd></div>

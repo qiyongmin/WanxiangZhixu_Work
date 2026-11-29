@@ -13,6 +13,11 @@ import work_resource_common as common
 import work_prompt_notebook as prompts
 import project_skills
 import work_project_skills_local as local_skills
+import work_skill_studio as studio
+import work_project_skill_workspace as project_workspace
+import work_skill_upstream as upstream
+import work_skill_interactive as interactive
+import work_project_skill_trash as project_trash
 
 def project_skills_catalog():
     """Return sanitized local metadata only; never copy project Skill content.
@@ -39,6 +44,20 @@ def handle(method, params, body=None):
     if method == "GET":
         view = (params.get("view") or ["list"])[0]
         rid = (params.get("id") or [""])[0]
+        if view == "skill-preview-capability":
+            return {"interactive":interactive.capability()}
+        if view == "skill-trash":
+            return studio.trash_list()+project_trash.list_trash()
+        if view == "skill-trash-preview":
+            return project_trash.preview(rid[len("project:"):]) if rid.startswith("project:") else studio.trash_preview(rid)
+        if view == "skill-file-recovery":
+            return studio.file_recovery(rid)
+        if view == "skill-file-recovery-entry":
+            return studio.recovery_entry(rid,(params.get("entryId") or [""])[0])
+        if view == "skill-studio-catalog":
+            return studio.catalog()
+        if view == "useful-links":
+            return studio.links((params.get("module") or [""])[0], rid)
         if view == "prompt-list":
             return prompts.list_prompts((params.get("q") or [""])[0])
         if view == "prompt-detail":
@@ -47,6 +66,10 @@ def handle(method, params, body=None):
             return prompts.flows()
         if view == "project-skills":
             return project_skills_catalog()
+        if view == "project-skill-workspace":
+            return project_workspace.view(rid)
+        if view == "project-skill-version":
+            return project_workspace.read_version(rid,(params.get("versionId") or [""])[0])
         if view == "project-skill-detail":
             return local_skills.detail(rid)
         if view == "project-skill-file":
@@ -84,8 +107,40 @@ def handle(method, params, body=None):
     if method!="POST" or not isinstance(body,dict):
         raise store.ResourceError("invalid_method")
     action=body.get("action")
+    if action in ("skill-trash","skill-trash-restore"):
+        return studio.trash_change(body)
+    if action=="skill-purge":
+        return studio.purge(body)
+    if action=="project-skill-trash":
+        return project_trash.remove(body)
+    if action=="project-skill-trash-restore":
+        return project_trash.restore(body)
+    if action=="project-skill-purge":
+        return project_trash.purge(body)
+    if action=="skill-interactive-preview":
+        return interactive.render(body)
+    if action=="skill-upstream-check":
+        return upstream.check(body)
+    if action=="skill-upstream-merge":
+        return upstream.merge(body)
+    if action=="skill-metadata-save":
+        return studio.save_metadata(body)
+    if action in ("useful-link-create","useful-link-update","useful-link-delete"):
+        return studio.link_change(body)
+    if action=="project-skill-draft-save":
+        return project_workspace.save(body)
+    if action=="project-skill-apply":
+        return project_workspace.apply(body)
+    if action=="project-skill-version-restore":
+        return project_workspace.restore_draft(body)
     if action=="project-skill-save":
-        return local_skills.update(body)
+        # Legacy clients cannot bypass the V3 working draft or an interrupted Apply.
+        with project_workspace.locked():
+            with store._db() as db:
+                project_workspace.ensure(db)
+                if db.execute("SELECT 1 FROM project_skill_drafts_v3 WHERE skill_id=? UNION SELECT 1 FROM project_skill_versions_v3 WHERE skill_id=? UNION SELECT 1 FROM project_skill_transactions_v3 WHERE skill_id=?", (body.get("skillId"),)*3).fetchone():
+                    raise store.ResourceError("project_skill_v3_requires_apply",409)
+            return local_skills.update(body)
     if action=="prompt-create":
         return prompts.create(body)
     if action=="prompt-save":
@@ -112,6 +167,9 @@ def handle(method, params, body=None):
         return store.new_draft_from_version(body.get("resourceId"),body.get("versionId"))
     if action=="review":
         return store.decide(body.get("versionId"),body)
+    if action=="create-skill-from-zip":
+        imported=importer.preview({"sourceType":"upload","archive":body.get("archive")})
+        return store.create_draft(imported)
     if action=="import-preview":
         return importer.preview(body)
     if action=="validate":
@@ -128,6 +186,8 @@ def handle(method, params, body=None):
         return deployment.install(body)
     if action=="rollback":
         return deployment.rollback(body)
+    if action=="deployment-uninstall":
+        return deployment.uninstall(body)
     raise store.ResourceError("unknown_action",404)
 
 def error(exc):

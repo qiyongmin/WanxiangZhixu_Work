@@ -84,8 +84,9 @@ class CleanWorkGitClone(unittest.TestCase):
                 "tests.test_work_install_docs", "tests.test_work_office_headless_smoke",
                 "tests.test_work_housekeeping", "tests.test_work_backup_private",
                 "tests.test_work_v2_release_gate", "tests.test_work_v2_nodes",
-                "tests.test_work_v2_materials", "tests.test_work_v2_agent",
-                "tests.test_work_folder_bridge",
+                "tests.test_work_v2_materials", "tests.test_work_file_delete", "tests.test_work_v2_agent",
+                "tests.test_work_folder_bridge", "tests.test_work_skill_studio",
+                "tests.test_work_project_skills_local", "tests.test_work_resources_hub",
             )
             run(["python3", "-m", "unittest", *smoke_modules, "-q"], clone)
             run(["npm", "--prefix", "web", "ci", "--offline", "--ignore-scripts"], clone)
@@ -128,6 +129,8 @@ class CleanWorkGitClone(unittest.TestCase):
                 for route in ("/app/", "/data/project-skills.json", "/data/index.json",
                               "/app/wanxiang-work.svg"):
                     self.assertEqual(urlopen(endpoint + route, timeout=5).status, 200)
+                if os.environ.get("KB_WORK_PLAYWRIGHT_PATH"):
+                    print(run(["node","tests/work_skill_studio.browser.cjs",endpoint,str(clone)],clone,env=os.environ.copy()))
             finally:
                 server.terminate()
                 try:

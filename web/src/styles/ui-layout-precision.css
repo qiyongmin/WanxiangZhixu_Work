@@ -817,12 +817,4 @@
     min-height:40px;padding-inline:var(--sp-2);gap:4px;
   }
 }
-@media(prefers-reduced-motion:reduce){
-  :root[data-ui-layout="precision"] .app-shell,
-  :root[data-ui-layout="precision"] .cockpit-clarity .clarity-kpi,
-  :root[data-ui-layout="precision"] .cockpit-clarity .clarity-task,
-  :root[data-ui-layout="precision"] .tree .tree-item[data-tier] > .tree-row{
-    transition:none;
-    animation:none;
-  }
-}
+

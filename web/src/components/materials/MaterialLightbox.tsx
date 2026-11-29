@@ -36,7 +36,7 @@ export function FileTile({item}:{item:Item}) {
     <span className="gallery-format"><MaterialFormatIcon name={item.fileName} materialType={item.material?.materialType} format={item.material?.format}/><small>{item.missing?'原件缺失':item.fileName.split('.').pop()?.slice(0,12).toUpperCase()}</small></span>}
   </span>;
 }
-export function MaterialLightbox({items,initial,origin,onClose,onPreview}:{items:Item[];initial:string;origin:HTMLElement;onClose:()=>void;onPreview:(item:Item)=>void}) {
+export function MaterialLightbox({items,initial,origin,onClose,onPreview,onDelete,deleteDisabled}:{items:Item[];initial:string;origin:HTMLElement;onClose:()=>void;onPreview:(item:Item)=>void;onDelete?:(item:Item)=>void;deleteDisabled?:boolean}) {
   const [key,setKey]=useState(initial);
   const [full,setFull]=useState(false);
   const index=Math.max(0,items.findIndex(i=>i.key===key));
@@ -48,9 +48,9 @@ export function MaterialLightbox({items,initial,origin,onClose,onPreview}:{items
     onCancel={e=>{e.preventDefault();onClose();}} onClick={e=>{if(e.target===dialog.current)onClose();}}>
     {item && <section className="reader-window"><header><strong>{item.title}</strong><button className="btn" onClick={()=>setFull(!full)}>{full?'退出全屏':'全屏阅读'}</button>
       <button className="btn" aria-label="关闭预览" onClick={onClose}>×</button></header>
-      <div className="reader-body">{item.target ? <PreviewContent key={item.key} target={item.target} inlineControls={false}/> : <p>此资料没有可用的正文预览。</p>}</div>
+      <div className="reader-body">{item.target ? <PreviewContent key={item.key} target={item.target} inlineControls={false} verifySource/> : <p>此资料没有可用的正文预览。</p>}</div>
       <footer>{items.length>1 && <><button className="btn" aria-label="上一份文件" onClick={()=>step(-1)}>‹</button><span>文件 {index+1} / {items.length}</span><button className="btn" aria-label="下一份文件" onClick={()=>step(1)}>›</button></>}
       <button className="btn" onClick={()=>{onClose();onPreview(item);}}>分栏阅读</button>
-      {item.fileId&&!item.missing&&<OpenNativeFile fileId={item.fileId} name={item.title}/>}</footer></section>}
+      {item.fileId&&!item.missing&&<OpenNativeFile fileId={item.fileId} name={item.title}/>}{item.fileId?.startsWith('file_')&&onDelete&&<button className="btn btn-danger" disabled={deleteDisabled} onClick={()=>onDelete(item)}>{item.missing?'清理失效文件及全部关联…':'删除原文件 / 清理失效关联…'}</button>}</footer></section>}
   </dialog>;
 }

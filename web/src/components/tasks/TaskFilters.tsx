@@ -32,14 +32,24 @@ export function TaskFilters({ filters, onChange, tags, sections }: Props) {
   const set = (patch: Partial<TaskFilterState>) => onChange({ ...filters, ...patch });
 
   useEffect(() => {
-    if (!open) return;
+    if (!open && !mobileOpen) return;
     const outside = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(null);
+      const target = event.target as Node;
+      if (!root.current?.contains(target)) {
+        setOpen(null);
+        if (!root.current?.closest('.board-filter-group')?.querySelector('.l1-source-filter')?.contains(target)) setMobileOpen(false);
+      } else if (open && !root.current.querySelector(`[data-filter-key="${open}"]`)?.contains(target)) {
+        setOpen(null);
+      }
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && open) {
         setOpen(null);
         root.current?.querySelector<HTMLButtonElement>(`[data-filter-trigger="${open}"]`)?.focus();
+      }
+      else if (event.key === 'Escape' && mobileOpen) {
+        setMobileOpen(false);
+        root.current?.querySelector<HTMLButtonElement>('.task-mobile-filter-toggle')?.focus();
       }
     };
     document.addEventListener('pointerdown', outside);
@@ -48,7 +58,7 @@ export function TaskFilters({ filters, onChange, tags, sections }: Props) {
       document.removeEventListener('pointerdown', outside);
       document.removeEventListener('keydown', escape);
     };
-  }, [open]);
+  }, [open, mobileOpen]);
 
   const menu = (
     key: FilterKey, label: string, selected: readonly string[],

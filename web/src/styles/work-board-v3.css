@@ -195,6 +195,4 @@
   .agent-event { grid-template-columns: 28px minmax(0,1fr); }
   .agent-event-review { grid-column: 2; justify-content: start; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .kanban-card { transition: none; transform: none !important; }
-}
+

@@ -290,6 +290,4 @@
   .notebook-v34-view-tabs button{padding:var(--sp-2)}
   .notebook-v3 .notebook-v34-stream li>button>span:last-child{white-space:normal}
 }
-@media(prefers-reduced-motion:reduce){
-  .notebook-v3 .notebook-v34-tabs button{transition:none}
-}
+

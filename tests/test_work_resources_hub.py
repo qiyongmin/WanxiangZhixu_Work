@@ -1,5 +1,6 @@
 """AI Resources Hub V1 isolated contract regression. Never uses live Work records."""
 from __future__ import annotations
+import base64
 import io
 import json
 import os
@@ -51,6 +52,16 @@ class ResourceHubTests(unittest.TestCase):
             store.update_draft(item["id"],{"baseRevision":1,"files":{"SKILL.md":"changed"}})
         old=store.version_detail(ver["versionId"])
         self.assertIn("# Test",old["files"]["SKILL.md"])
+
+    def test_browser_zip_creates_private_skill_with_references(self):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("sample/SKILL.md", "---\nname: sample\n---\nInstructions")
+            bundle.writestr("sample/references/guide.md", "Example guide")
+        item = api.handle("POST", {}, {"action": "create-skill-from-zip",
+                          "archive": base64.b64encode(archive.getvalue()).decode("ascii")})
+        self.assertEqual((item["visibility"], item["name"]), ("private", "sample"))
+        self.assertEqual(item["draft"]["files"]["references/guide.md"], "Example guide")
 
     def test_cas_and_review_gate(self):
         item=self.draft()

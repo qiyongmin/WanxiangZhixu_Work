@@ -95,6 +95,36 @@ def _connect():
       id TEXT PRIMARY KEY, kind TEXT NOT NULL, resource_id TEXT NOT NULL,
       version_id TEXT, detail TEXT NOT NULL, created TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS skill_studio_directories (
+      owner_id TEXT PRIMARY KEY, directories TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS skill_studio_version_labels (
+      version_id TEXT PRIMARY KEY REFERENCES versions(id), resource_id TEXT NOT NULL,
+      label TEXT NOT NULL, UNIQUE(resource_id,label)
+    );
+    CREATE TABLE IF NOT EXISTS skill_studio_file_recovery (
+      id TEXT PRIMARY KEY, skill_id TEXT NOT NULL, files TEXT NOT NULL, directories TEXT NOT NULL, created TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_skill_file_recovery ON skill_studio_file_recovery(skill_id,created);
+    CREATE TABLE IF NOT EXISTS skill_studio_trash (
+      resource_id TEXT PRIMARY KEY REFERENCES resources(id),
+      deleted_at TEXT NOT NULL
+    );
+    CREATE TRIGGER IF NOT EXISTS skill_trash_block_draft_insert BEFORE INSERT ON drafts
+      WHEN EXISTS(SELECT 1 FROM skill_studio_trash WHERE resource_id=NEW.resource_id)
+      BEGIN SELECT RAISE(ABORT,'skill_in_trash'); END;
+    CREATE TRIGGER IF NOT EXISTS skill_trash_block_draft_update BEFORE UPDATE ON drafts
+      WHEN EXISTS(SELECT 1 FROM skill_studio_trash WHERE resource_id=NEW.resource_id)
+      BEGIN SELECT RAISE(ABORT,'skill_in_trash'); END;
+    CREATE TRIGGER IF NOT EXISTS skill_trash_block_version_insert BEFORE INSERT ON versions
+      WHEN EXISTS(SELECT 1 FROM skill_studio_trash WHERE resource_id=NEW.resource_id)
+      BEGIN SELECT RAISE(ABORT,'skill_in_trash'); END;
+    CREATE TRIGGER IF NOT EXISTS skill_trash_block_version_update BEFORE UPDATE ON versions
+      WHEN EXISTS(SELECT 1 FROM skill_studio_trash WHERE resource_id=NEW.resource_id)
+      BEGIN SELECT RAISE(ABORT,'skill_in_trash'); END;
+    CREATE TRIGGER IF NOT EXISTS skill_trash_block_deploy BEFORE INSERT ON deployments
+      WHEN EXISTS(SELECT 1 FROM skill_studio_trash WHERE resource_id=NEW.resource_id)
+      BEGIN SELECT RAISE(ABORT,'skill_in_trash'); END;
     CREATE INDEX IF NOT EXISTS idx_resources_type ON resources(type);
     CREATE INDEX IF NOT EXISTS idx_versions_resource ON versions(resource_id, sequence);
     """)
@@ -210,30 +240,41 @@ def create_draft(body):
     category = body.get("category", "")
     if not isinstance(description,str) or len(description)>1500 or not isinstance(category,str) or len(category)>100:
         raise ResourceError("invalid_metadata")
-    source = body.get("source", {})
+    source = body.get("source", {"type":"created"})
     if not isinstance(source,dict) or len(json.dumps(source))>4000:
         raise ResourceError("invalid_source")
+    directories = []
+    if kind == "skill" and "directories" in body:
+        from work_project_skill_workspace import normalize
+        _,directories=normalize(files,body["directories"])
     resource_id, draft_id, stamp = uid(),uid(),now()
     with _db() as db:
         db.execute("INSERT INTO resources VALUES(?,?,?,?,?,?,'private',1,?,?)",
                    (resource_id,kind,name.strip(),description,category,json.dumps(tags),stamp,stamp))
         db.execute("INSERT INTO drafts VALUES(?,?,1,? ,?,NULL,?)",
                    (draft_id,resource_id,json.dumps(files),json.dumps(source),stamp))
+        if directories:
+            db.execute("INSERT INTO skill_studio_directories VALUES(?,?)",(draft_id,json.dumps(directories)))
         _audit(db, "created_draft", resource_id)
     return detail(resource_id)
 
 def detail(resource_id):
     with _db() as db:
-        r = _row(db.execute("SELECT * FROM resources WHERE id=?", (_id(resource_id),)).fetchone())
+        r = _row(db.execute("SELECT * FROM resources WHERE id=? AND id NOT IN (SELECT resource_id FROM skill_studio_trash)", (_id(resource_id),)).fetchone())
         if not r:
             raise ResourceError("resource_not_found",404)
         r["tags"] = json.loads(r["tags"])
         versions = [_row(row) for row in db.execute(
-            "SELECT id,sequence,sha256,risk,review_state,created FROM versions WHERE resource_id=? ORDER BY sequence DESC", (resource_id,))]
+            """SELECT v.id,v.sequence,v.sha256,v.risk,v.review_state,v.created,
+            COALESCE(l.label,CAST(v.sequence AS TEXT)) AS label FROM versions v
+            LEFT JOIN skill_studio_version_labels l ON l.version_id=v.id
+            WHERE v.resource_id=? ORDER BY v.sequence DESC""", (resource_id,))]
         draft = _row(db.execute("SELECT * FROM drafts WHERE resource_id=?", (resource_id,)).fetchone())
         if draft:
             draft["files"]=json.loads(draft["files"])
             draft["source"]=json.loads(draft["source"])
+            dirs=db.execute("SELECT directories FROM skill_studio_directories WHERE owner_id=?",(draft["id"],)).fetchone()
+            draft["directories"]=json.loads(dirs[0]) if dirs else []
         return {**r, "versions":versions,"draft":draft}
 
 def list_resources(query="",kind="",visibility=""):
@@ -251,7 +292,7 @@ def list_resources(query="",kind="",visibility=""):
                WHERE v.resource_id=r.id ORDER BY v.sequence DESC LIMIT 1)
                   AS latest_review_state,
               EXISTS(SELECT 1 FROM drafts d WHERE d.resource_id=r.id) AS draft_exists
-            FROM resources r ORDER BY r.updated DESC LIMIT 1000
+            FROM resources r WHERE r.id NOT IN (SELECT resource_id FROM skill_studio_trash) ORDER BY r.updated DESC LIMIT 1000
         """).fetchall()
     found=[]
     for row in rows:
@@ -279,6 +320,10 @@ def update_draft(resource_id, data):
         raise ResourceError("revision_conflict",409)
     files=data.get("files",draft["files"])
     checked_files(files,info["type"])
+    directories=draft.get("directories",[])
+    if info["type"]=="skill" and "directories" in data:
+        from work_project_skill_workspace import normalize
+        _,directories=normalize(files,data["directories"])
     source=data.get("source",draft["source"])
     if not isinstance(source,dict) or len(json.dumps(source))>4000:
         raise ResourceError("invalid_source")
@@ -287,6 +332,10 @@ def update_draft(resource_id, data):
                     (json.dumps(files),json.dumps(source),now(),draft["id"],draft["revision"]))
         if cursor.rowcount!=1:
             raise ResourceError("revision_conflict",409)
+        if info["type"]=="skill":
+            from work_skill_studio import record_removed_files
+            record_removed_files(db,resource_id,draft,files,directories)
+            db.execute("INSERT OR REPLACE INTO skill_studio_directories VALUES(?,?)",(draft["id"],json.dumps(directories)))
         db.execute("UPDATE resources SET updated=?,revision=revision+1 WHERE id=?", (now(), resource_id))
         _audit(db,"updated_draft",resource_id)
     return detail(resource_id)
@@ -326,16 +375,36 @@ def snapshot(resource_id, data):
             raise ResourceError("revision_conflict",409)
         seq=db.execute("SELECT COALESCE(MAX(sequence),0)+1 FROM versions WHERE resource_id=?", (resource_id,)).fetchone()[0]
         version_id=uid()
+        label=data.get("label","")
+        if label:
+            if info["type"]!="skill" or not isinstance(label,str) or not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]{0,39}",label):
+                raise ResourceError("invalid_version_label")
+            if db.execute("""SELECT 1 FROM versions v LEFT JOIN skill_studio_version_labels l ON l.version_id=v.id
+              WHERE v.resource_id=? AND COALESCE(l.label,CAST(v.sequence AS TEXT))=?""",(resource_id,label)).fetchone():
+                raise ResourceError("version_label_exists",409)
+        elif db.execute("SELECT 1 FROM skill_studio_version_labels WHERE resource_id=? AND label=?",(resource_id,str(seq))).fetchone():
+            raise ResourceError("version_label_conflicts_with_sequence",409)
         db.execute("INSERT INTO versions VALUES(?,?,?,?,?,?,?,?,'pending',?)",
                    (version_id,resource_id,seq,digest,json.dumps(manifest),json.dumps(draft["source"]),
                     report["risk"],json.dumps(report["findings"]),now()))
+        if label:
+            db.execute("INSERT INTO skill_studio_version_labels VALUES(?,?,?)",(version_id,resource_id,label))
+        dirs=db.execute("SELECT directories FROM skill_studio_directories WHERE owner_id=?",(draft["id"],)).fetchone()
+        if dirs:
+            db.execute("INSERT INTO skill_studio_directories VALUES(?,?)",(version_id,dirs[0]))
+            db.execute("DELETE FROM skill_studio_directories WHERE owner_id=?",(draft["id"],))
         db.execute("DELETE FROM drafts WHERE id=?", (draft["id"],))
         _audit(db,"snapshotted",resource_id,version_id)
     return {"versionId":version_id,"sequence":seq,"sha256":digest,"security":report}
 
 def version_detail(version_id, include_files=True):
     with _db() as db:
-        v=_row(db.execute("SELECT * FROM versions WHERE id=?",(_id(version_id),)).fetchone())
+        v=_row(db.execute("SELECT * FROM versions WHERE id=? AND resource_id NOT IN (SELECT resource_id FROM skill_studio_trash)",(_id(version_id),)).fetchone())
+        if v:
+            label=db.execute("SELECT label FROM skill_studio_version_labels WHERE version_id=?",(version_id,)).fetchone()
+            dirs=db.execute("SELECT directories FROM skill_studio_directories WHERE owner_id=?",(version_id,)).fetchone()
+            v["label"]=label[0] if label else str(v["sequence"])
+            v["directories"]=json.loads(dirs[0]) if dirs else []
     if not v:
         raise ResourceError("version_not_found",404)
     v["manifest"]=json.loads(v["manifest"])
@@ -370,7 +439,7 @@ def decide(version_id, data):
         raise ResourceError("invalid_evidence")
     with _db() as db:
         db.execute("BEGIN IMMEDIATE")
-        v=db.execute("SELECT resource_id,review_state FROM versions WHERE id=?", (_id(version_id),)).fetchone()
+        v=db.execute("SELECT resource_id,review_state FROM versions WHERE id=? AND resource_id NOT IN (SELECT resource_id FROM skill_studio_trash)", (_id(version_id),)).fetchone()
         if not v:
             raise ResourceError("version_not_found",404)
         if v["review_state"]!="pending":
@@ -472,6 +541,7 @@ def reviews():
           v.sequence AS sequence,v.risk AS risk,v.review_state AS state,v.created AS created,
           v.findings AS findings
           FROM versions v JOIN resources r ON v.resource_id=r.id
+          WHERE r.id NOT IN (SELECT resource_id FROM skill_studio_trash)
           ORDER BY v.created DESC LIMIT 100""")]
 
 def new_draft_from_version(resource_id, version_id):
@@ -482,7 +552,10 @@ def new_draft_from_version(resource_id, version_id):
     if v["resource_id"]!=resource_id:
         raise ResourceError("version_mismatch",409)
     with _db() as db:
+        draft_id=uid()
         db.execute("INSERT INTO drafts VALUES(?,?,1,?,?,?,?)",
-            (uid(),resource_id,json.dumps(v["files"]),json.dumps(v["source"]),version_id,now()))
+            (draft_id,resource_id,json.dumps(v["files"]),json.dumps(v["source"]),version_id,now()))
+        if v.get("directories"):
+            db.execute("INSERT INTO skill_studio_directories VALUES(?,?)",(draft_id,json.dumps(v["directories"])))
         _audit(db,"created_revision_draft",resource_id,version_id)
     return detail(resource_id)

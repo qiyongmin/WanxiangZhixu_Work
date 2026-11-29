@@ -115,4 +115,4 @@ dialog.kbw-note-attachment-dialog{width:min(640px,calc(100vw - 24px));max-height
 .notebook-v3 .kbw-v35-mail-preview button{align-self:flex-end;background:transparent;border:0;color:var(--text);cursor:pointer}
 .notebook-v3 .kbw-v35-mail-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;font:inherit;font-size:var(--fs-compact);background:var(--bg-subtle);padding:var(--sp-3)}
 .notebook-v3 .kbw-v35-attachment-row button{background:transparent;border:0;color:var(--accent-text);cursor:pointer}
-@media (prefers-reduced-motion:reduce){.notebook-v3 .kbw-v35-content *{scroll-behavior:auto!important}}
+

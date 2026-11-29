@@ -5,6 +5,7 @@ private GitLab are deliberately disabled pending approved enterprise egress.
 """
 from __future__ import annotations
 import base64
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -21,7 +22,7 @@ MAX_ARCHIVE = 16 * 1024 * 1024
 class StrictRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         parsed = urlsplit(newurl)
-        if parsed.scheme != "https" or parsed.hostname not in ALLOWED or parsed.username or parsed.password:
+        if parsed.scheme != "https" or parsed.hostname not in ALLOWED or parsed.username or parsed.password or parsed.port not in (None,443):
             raise store.ResourceError("unsafe_redirect", 403)
         return super().redirect_request(req,fp,code,msg,headers,newurl)
 
@@ -165,7 +166,23 @@ def preview(body):
     source=body.get("source","")
     if not isinstance(source,str):
         raise store.ResourceError("invalid_source")
-    if mode=="local":
+    if mode=="upload":
+        encoded=body.get("archive")
+        if not isinstance(encoded,str) or not encoded:
+            raise store.ResourceError("invalid_archive")
+        if len(encoded)>4*((MAX_ARCHIVE+2)//3):
+            raise store.ResourceError("archive_size_limit",413)
+        try:
+            raw=base64.b64decode(encoded,validate=True)
+        except ValueError:
+            raise store.ResourceError("invalid_archive") from None
+        if len(raw)>MAX_ARCHIVE:
+            raise store.ResourceError("archive_size_limit",413)
+        try:
+            files=_zip_members(raw)
+        except (zipfile.BadZipFile, NotImplementedError, EOFError):
+            raise store.ResourceError("invalid_archive") from None
+    elif mode=="local":
         files=_local_source(source)
     elif mode=="url":
         uri,subdir=_repo_archive(source)
@@ -177,7 +194,7 @@ def preview(body):
     if not isinstance(sample,str):
         sample=""
     return {"type":"skill","files":files,"name":_skill_name(sample),
-            "description":"Imported for review; not executed","source":{"type":mode,"uri":source},
+            "description":"Imported for review; not executed","source":{"type":mode,"uri":source,"sourceDigest":hashlib.sha256(json.dumps({p:hashlib.sha256(store._bytes(v)).hexdigest() for p,v in sorted(files.items())},sort_keys=True,separators=(",",":")).encode()).hexdigest()},
             "security":report,"importedAs":"private-draft"}
 
 def _skill_name(markdown):

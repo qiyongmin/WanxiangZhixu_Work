@@ -132,6 +132,4 @@
   .clarity-filter-more{max-width:100%}
   .cockpit-clarity .clarity-recent .cockpit-recent-disclosure>summary{flex-wrap:wrap}
 }
-@media(prefers-reduced-motion:reduce){
-  .cockpit-clarity .clarity-kpi,.clarity-task{transition:none}
-}
+

@@ -165,7 +165,3 @@
   .resources-stat-icon{width:27px;height:27px}
   .resources-stats strong{font-size:18px}
 }
-@media (prefers-reduced-motion:reduce){
-  .resources-card{transition:none}
-  .resources-card:hover{transform:none}
-}

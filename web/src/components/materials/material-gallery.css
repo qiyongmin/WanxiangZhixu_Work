@@ -22,7 +22,7 @@
 .reader-window header strong{flex:1;min-width:0;overflow-wrap:anywhere}.reader-body{overflow:auto;min-height:0;padding:0 8px}.reader-body .preview-frame{width:100%;height:calc(86dvh - 135px);min-height:180px}.reader-full .preview-frame{height:calc(100dvh - 135px)}
 .reader-body .preview-image{max-width:100%;max-height:100%;object-fit:contain}
 @media(max-width:640px){.reader-window{width:96vw;height:90dvh}.reader-window footer{gap:3px}}
-@media(prefers-reduced-motion:no-preference){.reader-window{animation:reader-appear .18s ease-out}@keyframes reader-appear{from{opacity:.4;transform:scale(.98)}}}
+.reader-window{animation:reader-appear .18s ease-out}@keyframes reader-appear{from{opacity:.4;transform:scale(.98)}}
 
 /* The cover determines the card geometry; only its caption participates below it. */
 :root .app-shell .materials-explorer-v3 .material-gallery {
@@ -50,13 +50,13 @@
 .material-gallery .materials-v3-row>.material-format-icon .material-format-label {position:static;font-size:9px;line-height:1}
 .material-gallery .materials-v3-row>input[type=checkbox]{position:absolute;top:30px;left:7px;z-index:2}
 :root .app-shell .material-gallery .materials-v3-row-actions {
-  position:absolute;inset:6px 6px auto auto;z-index:3;width:auto;margin:0;padding:2px;background:var(--surface);border-radius:6px;
+  position:absolute;inset:6px 6px auto auto;z-index:5;width:auto;margin:0;padding:2px;background:var(--surface);border-radius:6px;
 }
 .gallery-file-details{display:contents}
 .material-gallery .gallery-file-details {position:absolute;inset:auto 8px auto 8px;bottom:100%;display:none;}
 .material-gallery .materials-v3-file-info .gallery-file-details {top:36px;bottom:auto;left:auto;max-width:calc(100% - 16px);padding:4px 8px;background:var(--surface);border-radius:5px;pointer-events:none;z-index:2;}
 .material-gallery>li:is(:hover,:focus-within) .gallery-file-details {display:block;}
-@media(hover:hover) and (pointer:fine){.material-gallery>li:not(:hover):not(:focus-within) .materials-v3-row-actions{opacity:0;pointer-events:none}}
+@media(hover:hover) and (pointer:fine){.material-gallery>li:not(:hover):not(:focus-within) .materials-v3-row-actions{opacity:0;pointer-events:none}.material-gallery>li:is(:hover,:focus-within) .materials-v3-row-actions{opacity:1;pointer-events:auto}}
 .material-reader .reader-window{width:calc(100vw - 16px);height:calc(100dvh - 16px);max-width:none;}
 .material-reader.reader-full .reader-window{width:100vw;height:100dvh;}
 .material-reader .reader-body{padding:0;container-type:size}

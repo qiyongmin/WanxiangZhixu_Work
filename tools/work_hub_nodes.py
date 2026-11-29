@@ -757,7 +757,7 @@ def _file_lookup(file_id):
             row = hub._file(file_id, hub_con)
     except hub.Missing:
         return True, None
-    if row["deleted"]:
+    if row["deleted"] or (hasattr(hub,"source_missing") and hub.source_missing(row)):
         return True, None
     try:
         with contextlib.closing(hub._db()) as hub_con:
@@ -849,7 +849,7 @@ def _direct_file_refs(kind, node_id):
         return []
     return [{"fileId": r["id"], "name": str(r["path"]).rsplit("/", 1)[-1], "path": r["path"],
              "size": r["size"], "createdAt": r.get("created"),
-             "relation": r["link_relation"], "missing": bool(r["deleted"])}
+             "relation": r["link_relation"], "missing": bool(r.get("missing", r["deleted"]))}
             for r in rows if r.get("link_relation") != "note-image"]
 
 

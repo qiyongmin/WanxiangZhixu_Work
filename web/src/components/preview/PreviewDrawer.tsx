@@ -209,10 +209,21 @@ function LinkPreview({ target }: { target: Extract<PreviewTarget, { kind: 'link'
 
 /** Reusable preview body for central Focus Workspace and the legacy Drawer.
  * Both use the exact same sandboxed HTML / CSP / File Hub file URL rules. */
-export function PreviewContent({ target, inlineControls = true, initialMaximized = false, resourceMode = false }: {
-  target: PreviewTarget; inlineControls?: boolean; initialMaximized?: boolean; resourceMode?: boolean;
+export function PreviewContent({ target, inlineControls = true, initialMaximized = false, resourceMode = false, verifySource = false }: {
+  target: PreviewTarget; inlineControls?: boolean; initialMaximized?: boolean; resourceMode?: boolean; verifySource?: boolean;
 }) {
   const [maximized, setMaximized] = useState(initialMaximized);
+  const currentFileId=target.kind==='file' && target.revision==null ? target.fileId : null;
+  const [checkedMissing,setCheckedMissing]=useState<string|null>(null);
+  useEffect(()=>{
+    if(!verifySource || !currentFileId) return undefined;
+    const controller=new AbortController();
+    setCheckedMissing(null);
+    getJson<{missing?:boolean;deleted?:number}>('/api/file-hub/detail?id='+encodeURIComponent(currentFileId),{signal:controller.signal})
+      .then(detail=>{if(detail.missing||detail.deleted)setCheckedMissing(currentFileId);})
+      .catch(error=>{if(error instanceof ApiError&&error.status===404)setCheckedMissing(currentFileId);});
+    return ()=>controller.abort();
+  },[verifySource,currentFileId]);
   // Original HTML is best viewed with its interactions, in a sandboxed
   // opaque-origin frame and the existing restrictive File Hub CSP.
   const [interactive, setInteractive] = useState(() => !resourceMode && target.kind === 'file' && previewKind(target.name, target.size) === 'html');
@@ -230,6 +241,7 @@ export function PreviewContent({ target, inlineControls = true, initialMaximized
   if (target.kind === 'link') return <LinkPreview target={target} />;
   const kind = previewKind(target.name, target.size);
   const pinned = target.revision !== null && target.revision !== undefined;
+  if (!pinned && (target.missing || checkedMissing===target.fileId)) return <p role="alert" className="preview-missing">{L3.previewMissing}</p>;
   const historical = pinned ? `&revision=${target.revision}` : '';
   const newTab = fileUrl(target.fileId, kind === 'html' ? 'html' : kind === 'pdf' || kind === 'image' ? 'inline' : 'download') + historical;
   const download = fileUrl(target.fileId, 'download') + historical;

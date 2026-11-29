@@ -4,6 +4,11 @@ import { AppLink } from '../AppLink';
 import { Icon } from '../icons';
 import { navigate } from '../../lib/router';
 import { PromptNotebook } from './PromptNotebook';
+import { SkillMetadataPanel, UsefulLinks, originLabel, studioRequest, type SkillMetadata, type Origin } from './SkillStudioMetadata';
+import { FileTree, SmartFileEditor } from './SkillFileWorkspace';
+import { SkillDraftTree } from './SkillDraftTree';
+import { ProjectSkillWorkspace } from './ProjectSkillWorkspace';
+import { SkillUpstreamPanel } from './SkillUpstreamPanel';
 
 type ResourceType = 'skill' | 'prompt' | 'mcp' | 'agent';
 type View = 'skills' | 'prompts' | 'mcp' | 'agents' | 'discover' | 'studio' | 'deployments' | 'activity';
@@ -19,9 +24,9 @@ type Resource = {
 type Version = {
   id: string; resource_id: string; sequence: number; sha256: string; risk: string;
   review_state: string; created: string; files?: Files; findings?: Finding[];
-  source?: Record<string, unknown>;
+  source?: Record<string, unknown>; label?:string; directories?:string[];
 };
-type Draft = { id: string; revision: number; files: Files; source: Record<string, unknown> };
+type Draft = { id: string; revision: number; files: Files; source: Record<string, unknown>; directories?:string[] };
 type Detail = Resource & { versions: Version[]; draft: Draft | null };
 type Imported = {
   type: ResourceType; files: Files; name: string; description: string;
@@ -65,14 +70,14 @@ async function readVersion(id: string): Promise<Version> {
   if (!response.ok || !parsed.ok || !parsed.data) throw new Error(parsed.code || 'Version unavailable');
   return parsed.data;
 }
-async function exportZip(versionId: string) {
-  const response = await fetch('/api/resources/v1/export?versionId=' + encodeURIComponent(versionId));
+async function exportZip(versionId: string, standard=false) {
+  const response = await fetch('/api/resources/v1/export?versionId=' + encodeURIComponent(versionId) + (standard?'&format=standard':''));
   if (!response.ok) throw new Error('Export unavailable (HTTP ' + response.status + ')');
   const url = URL.createObjectURL(await response.blob());
   try {
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = 'resource-' + versionId.slice(0, 12) + '.zip';
+    anchor.download = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'resource-' + versionId.slice(0, 12) + '.zip';
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
@@ -149,6 +154,7 @@ export function ResourcesHub({ tab, id }: { tab: View; id?: string }) {
   const [items, setItems] = useState<Resource[]>([]);
   const [projectSkills, setProjectSkills] = useState<ProjectSkill[]>([]);
   const [projectSelected, setProjectSelected] = useState<string|null>(null);
+  useEffect(()=>{if(tab!=='skills'||id)setProjectSelected(null);},[tab,id]);
   const [selected, setSelected] = useState<Detail | null>(null);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<CatalogStatus>(() => {
@@ -156,6 +162,61 @@ export function ResourcesHub({ tab, id }: { tab: View; id?: string }) {
     return value === 'pending' || value === 'ready' || value === 'draft' ? value : 'all';
   });
   const [category, setCategory] = useState('all');
+  const [origin, setOrigin] = useState<Origin|'all'>('all');
+  const [metadata, setMetadata] = useState<Record<string,SkillMetadata>>({});
+  const [libraryLayout,setLibraryLayout] = useState<'cards'|'list'>('cards');
+  const [externalGrouping,setExternalGrouping] = useState<'author'|'category'>('author');
+  const [expanded,setExpanded] = useState<Record<string,boolean>>({});
+  const [filtersOpen,setFiltersOpen] = useState(false);
+  const trashDialog=useRef<HTMLDialogElement>(null);
+  const trashTrigger=useRef<HTMLButtonElement>(null);
+  const [trashOpen,setTrashOpen] = useState(false);
+  useEffect(()=>{
+    const dialog=trashDialog.current;
+    if(trashOpen&&dialog&&!dialog.open)dialog.showModal();
+    else if(!trashOpen&&dialog?.open)dialog.close();
+  },[trashOpen]);
+  const [trash,setTrash] = useState<{id:string;name:string;revision:number;deleted_at:string;state?:string}[]>([]);
+  type InstallReceipt={id:string;agent:string;scope:string;target:string;installed_hash:string};
+  type DeletePlan={skillId:string;name:string;revision:number;installations:InstallReceipt[]};
+  const [deletePlan,setDeletePlan]=useState<DeletePlan|null>(null);
+  const [uninstallIds,setUninstallIds]=useState<string[]>([]);
+  const reloadTrash = useCallback(async()=>setTrash(await studioRequest('view=skill-trash')),[]);
+  const finishDelete=async(plan:DeletePlan,uninstall:string[])=>{
+    for(const receipt of plan.installations.filter(r=>uninstall.includes(r.id))){
+      await studioRequest('',{action:'deployment-uninstall',deploymentId:receipt.id,expectedHash:receipt.installed_hash,confirmation:'Uninstall this exact Skill'});
+    }
+    const latest=await studioRequest<DeletePlan>('view=skill-trash-preview&id='+encodeURIComponent(plan.skillId));
+    if(latest.revision!==plan.revision||latest.installations.some(r=>!plan.installations.some(old=>old.id===r.id)))throw new Error('Deletion plan changed; review again.');
+    await studioRequest('',{action:'skill-trash',skillId:plan.skillId,baseRevision:latest.revision,confirmation:latest.installations.length?'Keep installed copies':''});
+    setDeletePlan(null);setNotice(plan.name+' moved to Recycle Bin. Restore it from Recycle Bin.');
+    if(trashOpen)await reloadTrash();
+  };
+  const deleteSkill = (item:Resource) => void run(async()=>{
+    const plan=await studioRequest<DeletePlan>('view=skill-trash-preview&id='+encodeURIComponent(item.id));
+    if(plan.installations.length){setDeletePlan(plan);setUninstallIds([]);return;}
+    await finishDelete(plan,[]);
+  });
+  const deleteProject=(skill:ProjectSkill)=>void run(async()=>{
+    const plan=await studioRequest<{canTrash:boolean;reasons:string[];activeHash:string}>('view=skill-trash-preview&id='+encodeURIComponent('project:'+skill.id));
+    if(!plan.canTrash)throw new Error(plan.reasons.join(' · ')||'Project Skill is protected.');
+    if(!window.confirm('Move the original Project Skill '+skill.name+' to Recycle Bin? Known project dependencies were checked. Other external Agent dependencies cannot be verified.'))return;
+    await studioRequest('',{action:'project-skill-trash',skillId:skill.id,activeHash:plan.activeHash,confirmation:'Move this Project Skill to Recycle Bin'});
+    setNotice(skill.name+' moved to Recycle Bin.');
+    if(trashOpen)await reloadTrash();
+  });
+  const restoreTrash=(item:typeof trash[number])=>void run(async()=>{
+    const project=item.id.startsWith('project:');
+    await studioRequest('',{action:project?'project-skill-trash-restore':'skill-trash-restore',skillId:project?item.id.slice(8):item.id,baseRevision:item.revision});
+    await reloadTrash();setNotice(item.name+' restored.');
+  });
+  const purgeTrash=(item:typeof trash[number])=>void run(async()=>{
+    const confirmation=window.prompt('Permanently remove this Skill from the library and Recycle Bin? Independent backups and shared immutable objects are retained. Type the exact Skill name: '+item.name);
+    if(confirmation===null)return;
+    const project=item.id.startsWith('project:');
+    await studioRequest('',{action:project?'project-skill-purge':'skill-purge',skillId:project?item.id.slice(8):item.id,baseRevision:item.revision,confirmation});
+    await reloadTrash();setNotice(item.name+' permanently removed from library.');
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -181,6 +242,8 @@ export function ResourcesHub({ tab, id }: { tab: View; id?: string }) {
       .catch(cause => { if (active) setError(String(cause)); });
     return () => { active = false; };
   }, [id, revision]);
+  const loadMetadata = useCallback(() => { void studioRequest<Record<string,SkillMetadata>>('view=skill-studio-catalog').then(data=>{if(data&&typeof data==='object'&&!Array.isArray(data))setMetadata(data);else throw new Error('Invalid Skill metadata response');}).catch(cause=>setError(String(cause))); },[]);
+  useEffect(loadMetadata,[loadMetadata,revision]);
   const skillItems = useMemo(() => items.filter(item => item.type === 'skill'), [items]);
   const catalog = useMemo<CatalogSkill[]>(() => [
     ...projectSkills.map(item => ({ key:'project:'+item.id,origin:'project' as const,
@@ -193,41 +256,47 @@ export function ResourcesHub({ tab, id }: { tab: View; id?: string }) {
     (item.origin === 'project' ? status === 'all' :
       status === 'all' || (item.resource && statusOf(item.resource) === status)) &&
     (category === 'all' || item.category === category) &&
-    [item.name,item.description,item.category,...(item.resource?.tags||[])].join(' ')
+    (origin === 'all' || (metadata[item.project ? 'project:'+item.project.id : item.resource!.id]?.origin || 'unknown') === origin) &&
+    [item.name,item.description,item.category,...(['comments','author','sourceOwner','repository'] as const).map(field=>metadata[item.project ? 'project:'+item.project.id : item.resource!.id]?.[field]||''),...(item.resource?.tags||[])].join(' ')
       .toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
-  ), [catalog,status,category,query]);
-  const groups = useMemo(() => ordered([...new Set(filtered.map(i => i.category))])
-    .map(name => ({ name, entries: filtered.filter(i => i.category === name)
-      .sort((a,b) => a.name.localeCompare(b.name)) })), [filtered]);
-  const ready = skillItems.filter(i => statusOf(i) === 'ready').length;
-  const pending = skillItems.filter(i => statusOf(i) === 'pending').length;
+  ), [catalog,status,category,query,metadata,origin]);
+  const metaFor=(entry:CatalogSkill)=>metadata[entry.project?'project:'+entry.project.id:entry.resource!.id];
+  const originFor=(entry:CatalogSkill)=>metaFor(entry)?.origin||'unknown';
+  const authorFor=(entry:CatalogSkill)=>metaFor(entry)?.author||metaFor(entry)?.sourceOwner||'Unknown author / source';
+  const origins:Origin[]=['mine','external','unknown'];
+  const filtering=!!query.trim()||status!=='all'||category!=='all'||origin!=='all';
+  const sections=origins.map(key=>({key,label:key==='mine'?'My Skills':key==='external'?'External Skills':'Unclassified Skills',
+    total:catalog.filter(i=>originFor(i)===key).length,
+    entries:filtered.filter(i=>originFor(i)===key).sort((a,b)=>a.name.localeCompare(b.name))}));
+  const externalGroups=(entries:CatalogSkill[])=>{
+    const groupBy=(entry:CatalogSkill)=>externalGrouping==='author'?authorFor(entry):entry.category;
+    return [...new Set(entries.map(groupBy))].sort((a,b)=>a.startsWith('Unknown author')?1:b.startsWith('Unknown author')?-1:a.localeCompare(b)).map(name=>({name,entries:entries.filter(e=>groupBy(e)===name)}));
+  };
+  const draftCount=skillItems.filter(i=>statusOf(i)==='draft').length;
+  const ready=skillItems.filter(i=>statusOf(i)==='ready').length;
+  const isExpanded=(key:string,initial:boolean)=>expanded[key]??(filtering||initial);
+  const toggle=(key:string,initial:boolean)=>setExpanded(old=>({...old,[key]:!isExpanded(key,initial)}));
+  const selectFilter=(value:Origin|'all')=>{setOrigin(value);setExpanded({});};
+  const cards=(entries:CatalogSkill[])=><div className={"resources-cards"+(libraryLayout==="list"?" skill-list-layout":"")}>{entries.map(entry=>entry.project
+    ? <ProjectSkillCard key={entry.key} skill={entry.project} open={setProjectSelected} onDelete={()=>deleteProject(entry.project!)} origin={originFor(entry)} busy={busy}/>
+    : entry.resource&&<ResourceCard key={entry.key} item={entry.resource} origin={originFor(entry)} author={originFor(entry)==='external'?authorFor(entry):undefined} onDelete={()=>deleteSkill(entry.resource!)} busy={busy}/>)}</div>;
   const go = (next: View) => navigate('/resources/' + next);
 
   return <section className="page resources" aria-labelledby="resources-title">
     <div className="resources-top">
       <div className="resources-heading">
-        <p className="resources-eyebrow"><Icon name="blocks" /> PERSONAL TOOLBOX <span>·</span> LOCAL LIBRARY</p>
         <h1 id="resources-title">AI Resources<span className="resources-heading-dot">.</span></h1>
-        <p className="muted resources-subtitle">Collect once. Organize freely. Use with your favorite agents.</p>
+        <p className="muted resources-subtitle">Personal library · Skills stay local</p>
       </div>
       <div className="resources-top-actions">
-        <button className="btn" type="button" title="Discover and import Skills" onClick={() => go('discover')}>
-          <Icon name="search" /> Discover
-        </button>
-        {tab === 'skills' && <>
-          <button className="btn" type="button" onClick={() => go('deployments')}>
-            <Icon name="download" /> Installations
-          </button>
-          <button className="btn btn-primary" type="button" onClick={() => go('studio')}>
-            <Icon name="plus" /> New Skill
-          </button>
-        </>}
+        <button className="btn skill-icon-button" type="button" title="Discover and import Skills" aria-label="Discover" onClick={()=>go('discover')}><Icon name="compass"/></button>
+        {tab==='skills'&&<button className="btn skill-icon-button" type="button" title="Installations" aria-label="Installations" onClick={()=>go('deployments')}><Icon name="download"/></button>}
       </div>
     </div>
-    <nav className="resources-tabs" aria-label="AI Resources sections">
+    <nav className="resources-tabs skill-module-tabs" aria-label="AI Resources sections">
       {VIEWS.map(view => <AppLink key={view.id}
         to={'/resources/' + view.id}
-        className={tab === view.id ? 'resources-tab is-active' : 'resources-tab'}>{view.title}</AppLink>)}
+        className={tab === view.id ? 'resources-tab is-active' : 'resources-tab'}><Icon name={view.id==='skills'?'blocks':view.id==='prompts'?'file-text':view.id==='mcp'?'plug':'bot'}/>{view.title}</AppLink>)}
     </nav>
     {error && <div className="error-bar" role="alert">{error} <button type="button" onClick={() => setError('')}>Dismiss</button></div>}
     {notice && <p className="resources-notice" role="status">{notice}</p>}
@@ -237,62 +306,67 @@ export function ResourcesHub({ tab, id }: { tab: View; id?: string }) {
         <KindWorkspace type={selected.type === 'mcp' ? 'mcp' : 'agent'} items={items}
           selected={selected} busy={busy} run={run} onNotice={setNotice} />)}
     {tab === 'skills' && id && (!selected || selected.id !== id) && <p className="muted">Loading resource...</p>}
-    {tab === 'skills' && !id && projectSelected && <ProjectSkillEditor skillId={projectSelected} back={()=>{setProjectSelected(null);refresh();}}/>}
-    {tab === 'skills' && !id && !projectSelected && <div className="resources-library">
-      <div className="resources-mini-overview" aria-label="Skills overview">
-        <span><strong>{skillItems.length + projectSkills.length}</strong> Skills</span>
-        <span><strong>{projectSkills.length}</strong> Original Project Skills</span>
-        <span><strong>{ready}</strong> Approved</span>
-        <button type="button" onClick={() => setStatus('pending')}>
-          <strong>{pending}</strong> Awaiting approval
-        </button>
-      </div>
-      <div className="resources-filter-shell">
-        <label className="resources-search"><Icon name="search" />
-          <input type="search" value={query} onChange={e => setQuery(e.target.value)}
-            placeholder="Search skills, descriptions, sources or tags..." aria-label="Search resources" />
-          {query && <button type="button" aria-label="Clear search" onClick={() => setQuery('')}>×</button>}
-        </label>
-        <div className="resources-filterbar">
-          <div className="resources-status-pills" role="group" aria-label="Approval filter">
-            {([
-              ['all','Everything'],['ready','Approved'],['pending','Needs approval'],['draft','Drafts'],
-            ] as Array<[CatalogStatus,string]>).map(([value,label]) => <button key={value}
-              type="button" aria-pressed={status === value}
-              className={status === value ? 'resources-filter-pill is-active' : 'resources-filter-pill'}
-              onClick={() => setStatus(value)}>{label}</button>)}
-          </div>
-          <select value={category} aria-label="Resource category" onChange={e => setCategory(e.target.value)}>
-            <option value="all">All categories</option>
-            {categories.map(name => <option key={name} value={name}>{name} ({catalog.filter(i => i.category === name).length})</option>)}
-          </select>
+    {tab === 'skills' && !id && projectSelected && <>
+      <ProjectSkillWorkspace key={projectSelected} skillId={projectSelected} back={()=>{setProjectSelected(null);refresh();}}/>
+      <SkillMetadataPanel key={'meta:'+projectSelected} skillId={'project:'+projectSelected} onSaved={loadMetadata}/>
+      <UsefulLinks module="skills" skillId={'project:'+projectSelected}/>
+    </>}
+    {tab === 'skills' && !id && !projectSelected && <div className="resources-library skill-library-v31">
+      <div className="skill-library-toolbar">
+        <h2>Skills</h2>
+        <label className="resources-search"><Icon name="search"/><input type="search" value={query} onChange={e=>{setQuery(e.target.value);setExpanded({});}} placeholder="Search skills, authors, tags..." aria-label="Search resources"/>{query&&<button type="button" aria-label="Clear search" onClick={()=>{setQuery('');setExpanded({});}}>×</button>}</label>
+        <div className="skill-toolbar-actions">
+          <button className="btn btn-primary skill-new" aria-label="New Skill" title="New Skill" onClick={()=>go('studio')}><Icon name="plus"/><span>New Skill</span></button>
+          <button className="btn skill-icon-button" title="Filters" aria-label="Filters" aria-expanded={filtersOpen} onClick={()=>setFiltersOpen(!filtersOpen)}><Icon name="settings"/>{(status!=='all'||category!=='all')&&<i className="skill-filter-dot"/>}</button>
+          <button className="btn skill-icon-button" aria-label={libraryLayout==='cards'?'Switch to list view':'Switch to card view'} title={libraryLayout==='cards'?'List view':'Card view'} onClick={()=>setLibraryLayout(libraryLayout==='cards'?'list':'cards')}><Icon name={libraryLayout==='cards'?'list':'layout'}/></button>
+          <button ref={trashTrigger} className="btn skill-icon-button" title="Recycle Bin" aria-label="Recycle Bin" aria-expanded={trashOpen} onClick={()=>{setTrashOpen(true);void reloadTrash().catch(e=>setError(String(e)));}}><Icon name="trash"/></button>
         </div>
       </div>
-      <p className="resources-summary"><strong>{filtered.length}</strong> local Skills
-        <span> · Project Skills and Imported Skills are managed together · Skills stay local</span></p>
+      <dialog ref={trashDialog} className="skill-trash-drawer" aria-label="Recycle Bin" onClose={()=>{setTrashOpen(false);trashTrigger.current?.focus();}} onClick={e=>{if(e.target===e.currentTarget){const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)setTrashOpen(false);}}}>
+        <div className="skill-drawer-head"><div><h2>Recycle Bin</h2><p className="muted">{trash.length} removed Skills</p></div><button className="btn skill-icon-button" title="Close" aria-label="Close Recycle Bin" onClick={()=>setTrashOpen(false)}><Icon name="close"/></button></div>
+        {error&&<p role="alert" className="error-bar">{error}</p>}
+        {!trash.length&&<p className="muted">No deleted library Skills.</p>}
+        {trash.map(item=><div key={item.id} className="skill-trash-item"><strong>{item.name}</strong><p className="muted">{item.id.startsWith('project:')?'Project Skill':'Library Skill'} · {fmt(item.deleted_at)} {item.state||''}</p><div className="resources-actions"><button className="btn" disabled={busy||item.state==='conflict'||item.state==='purging'} onClick={()=>restoreTrash(item)}>Restore</button><button className="btn" disabled={busy||item.state==='conflict'} onClick={()=>purgeTrash(item)}>Permanently remove</button></div></div>)}
+      </dialog>
+      {deletePlan&&<section className="resources-panel"><h3>Delete {deletePlan.name}</h3><p className="muted">Select installed copies to uninstall. Unselected copies remain. Only exact, unchanged installation receipts can be removed.</p>{deletePlan.installations.map(r=><label key={r.id} className="skill-studio-link-row"><input type="checkbox" checked={uninstallIds.includes(r.id)} onChange={e=>setUninstallIds(old=>e.target.checked?[...old,r.id]:old.filter(x=>x!==r.id))}/><div><strong>{r.agent} · {r.scope}</strong><p>{r.target}</p></div></label>)}<div className="resources-actions"><button className="btn" onClick={()=>setDeletePlan(null)}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={()=>void run(()=>finishDelete(deletePlan,uninstallIds)).finally(()=>setDeletePlan(null))}>Move to Recycle Bin</button></div></section>}
+      <div className="skill-overview-strip" aria-label="Skills overview">
+        <button type="button" aria-pressed={origin==='mine'} onClick={()=>selectFilter(origin==='mine'?'all':'mine')}><strong>{sections[0]?.total}</strong><span>My Skills</span></button>
+        <button type="button" aria-pressed={origin==='external'} onClick={()=>selectFilter(origin==='external'?'all':'external')}><strong>{sections[1]?.total}</strong><span>External</span></button>
+        <button type="button" aria-pressed={status==='draft'} onClick={()=>{setStatus(status==='draft'?'all':'draft');setOrigin('all');setExpanded({});}}><strong>{draftCount}</strong><span>Drafts</span></button>
+        <button type="button" aria-pressed={status==='ready'} onClick={()=>{setStatus(status==='ready'?'all':'ready');setOrigin('all');setExpanded({});}}><strong>{ready}</strong><span>Approved</span></button>
+      </div>
+      {filtersOpen&&<div className="skill-advanced-filters">
+        <label>Origin<select value={origin} aria-label="Skill origin" onChange={e=>selectFilter(e.target.value as Origin|'all')}><option value="all">All Skills</option><option value="mine">My Skills</option><option value="external">External</option><option value="unknown">Unclassified</option></select></label>
+        <label>Status<select value={status} aria-label="Approval filter" onChange={e=>{setStatus(e.target.value as CatalogStatus);setExpanded({});}}><option value="all">Everything</option><option value="ready">Approved</option><option value="pending">Needs approval</option><option value="draft">Drafts</option></select></label>
+        <label>Category<select value={category} aria-label="Resource category" onChange={e=>{setCategory(e.target.value);setExpanded({});}}><option value="all">All categories</option>{categories.map(name=><option key={name}>{name}</option>)}</select></label>
+      </div>}
+      <div className="skill-library-summary"><span><strong>{filtered.length}</strong> {filtering?'matching':'local'} Skills</span>{filtering&&<button type="button" className="skill-text-button" onClick={()=>{setStatus('all');setCategory('all');setQuery('');setOrigin('all');setExpanded({});}}>Clear filters</button>}<span className="skill-local-note"><Icon name="shield-check"/> Skills stay local</span></div>
       {filtered.length === 0 && <div className="resources-empty">
         <Icon name="folder" /><h2>{catalog.length === 0 ? 'Your Skills library is ready' : 'No matching Skills'}</h2>
         <p className="muted">Try another filter or import a Skill.</p>
-        <button type="button" className="btn btn-primary" onClick={() => catalog.length ? (setStatus('all'), setCategory('all'), setQuery('')) : go('discover')}>
+        <button type="button" className="btn btn-primary" onClick={() => catalog.length ? (setStatus('all'), setCategory('all'), setQuery(''), setOrigin('all')) : go('discover')}>
           {catalog.length ? 'Reset filters' : 'Discover Skills'}
         </button>
       </div>}
-      {groups.map(group => <section className="resources-group" key={group.name} aria-label={group.name}>
-        <div className="resources-group-head"><h2>{group.name}</h2><span>{group.entries.length} Skills</span></div>
-        <div className="resources-cards">
-          {group.entries.map(entry => entry.project
-            ? <ProjectSkillCard key={entry.key} skill={entry.project} open={setProjectSelected}/>
-            : entry.resource && <ResourceCard key={entry.key} item={entry.resource} busy={busy} onApprove={() =>
-                void run(async () => {
-                  if (!entry.resource?.latestVersionId) throw new Error('Open this Skill version first.');
-                  await approve(entry.resource.latestVersionId);
-                  setNotice(entry.resource.name + ' approved.');
-                })}/>)}
-        </div>
-      </section>)}
-
+      {sections.filter(section=>section.entries.length>0||(section.key==='mine'&&!filtering)).map(section=>{
+        const open=isExpanded(section.key,section.key==='mine');
+        return <section className={'skill-origin-section is-'+section.key} key={section.key} aria-label={section.label}>
+          <div className="skill-section-head">
+            <button type="button" className="skill-section-toggle" aria-expanded={open} onClick={()=>toggle(section.key,section.key==='mine')}><Icon name={open?'chevron-down':'chevron-right'}/><Icon name={section.key==='mine'?'star':section.key==='external'?'layers':'folder'}/><span className="skill-section-name">{section.label}</span><span className="skill-count">{section.entries.length}</span></button>
+            {section.key==='external'&&<label className="skill-grouping"><span>Group by</span><select aria-label="Group external skills by" value={externalGrouping} onChange={e=>{setExternalGrouping(e.target.value as 'author'|'category');setExpanded(old=>({...old,external:true}));}}><option value="author">Author / source</option><option value="category">Category</option></select></label>}
+          </div>
+          {open&&(section.key==='external'?<div className="skill-external-groups">{externalGroups(section.entries).map(group=>{
+            const key='external:'+externalGrouping+':'+group.name,groupOpen=isExpanded(key,false);
+            return <section key={key} className="skill-external-group"><button className="skill-group-toggle" type="button" aria-expanded={groupOpen} onClick={()=>toggle(key,false)}><Icon name={groupOpen?'chevron-down':'chevron-right'}/><span>{group.name}</span><span className="skill-count">{group.entries.length}</span></button>{groupOpen&&cards(group.entries)}</section>;
+          })}</div>:section.entries.length?cards(section.entries):<p className="skill-empty-own muted">Create a Skill or mark an existing one as My Skill to keep it here.</p>)}
+        </section>;
+      })}
     </div>}
+    {tab === 'skills' && id && selected?.type==='skill' && selected.id===id && <>
+      <SkillMetadataPanel key={id} skillId={id} onSaved={loadMetadata}/><UsefulLinks module="skills" skillId={id}/>
+    </>}
     {tab === 'prompts' && <PromptNotebook id={id} />}
+    {(['skills','prompts','mcp','agents'] as const).map(module => tab===module&&(module!=='skills'||(!id&&!projectSelected)) ? <UsefulLinks key={module} module={module}/> : null)}
     {tab === 'mcp' && <KindWorkspace type="mcp" items={items} selected={selected?.type === 'mcp' ? selected : null}
       busy={busy} run={run} onNotice={setNotice}/>}
     {tab === 'agents' && <KindWorkspace type="agent" items={items} selected={selected?.type === 'agent' ? selected : null}
@@ -305,158 +379,22 @@ export function ResourcesHub({ tab, id }: { tab: View; id?: string }) {
   </section>;
 }
 
-function ResourceCard({ item, busy, onApprove }: { item: Resource; busy: boolean; onApprove: () => void }) {
-  const isPrompt = item.type === 'prompt';
-  const destination = isPrompt ? '/resources/prompts/' + item.id : '/resources/' + item.id;
-  const status = statusOf(item);
-  const source = item.tags.includes('mattpocock') ? 'mattpocock/skills' :
-    item.tags.includes('github') ? 'GitHub' : 'My library';
-  return <article className="resources-card">
-    <div className="resources-card-head">
-      <span className={'resources-glyph is-' + item.type}>
-        <Icon name={item.type === 'skill' ? 'blocks' : item.type === 'prompt' ? 'file-text' :
-          item.type === 'mcp' ? 'plug' : 'bot'} />
-      </span>
-      <span className={'resources-status-badge is-' + status}>{isPrompt ? 'Prompt note' : statusLabel(item)}</span>
-    </div>
-    <AppLink to={destination} className="resources-card-title">{item.name}</AppLink>
-    <p className="resources-card-description">{item.description || 'A reusable resource for your AI workflows.'}</p>
-    <div className="resources-card-tags">
-      <span>{TYPE_LABEL[item.type]}</span><span>{source}</span>
-      {item.latestVersionRisk === 'high' && <span className="is-risk">Scripts</span>}
-    </div>
-    <div className="resources-card-bottom">
-      <AppLink to={destination} className="resources-card-detail">{isPrompt ? 'Open Notebook' : 'View details'} <Icon name="chevron-right" /></AppLink>
-      {!isPrompt && status === 'pending' && item.latestVersionId && <button type="button"
-        className="resources-inline-approve" disabled={busy} onClick={onApprove}>
-        <Icon name="check" /> Approve
-      </button>}
-      {!isPrompt && status === 'ready' && item.type === 'skill' &&
-        <AppLink to={'/resources/deployments?resourceId=' + encodeURIComponent(item.id)}
-          className="resources-card-install"><Icon name="download" /> Install</AppLink>}
-      {isPrompt ? <AppLink className="resources-card-install" to={destination}>Copy / Edit</AppLink>
-        : status === 'draft' && <AppLink className="resources-card-install" to={destination}>Edit draft</AppLink>}
-    </div>
+function ResourceCard({item,busy,origin,author,onDelete}:{item:Resource;busy:boolean;origin:Origin;author?:string;onDelete:()=>void}){
+  const destination='/resources/'+item.id;
+  const status=statusOf(item);
+  return <article className={'resources-card skill-glass-card is-'+origin}>
+    <div className="skill-card-name-row"><span className="skill-card-glyph"><Icon name="blocks"/></span><AppLink to={destination} className="resources-card-title">{item.name}</AppLink></div>
+    <p className="resources-card-description" title={item.description}>{item.description||'A reusable Skill for your AI workflows.'}</p>
+    <div className="resources-card-tags"><span>{item.category||'Uncategorized'}</span><span className={'skill-status is-'+status}>{statusLabel(item)}</span>{author&&<span title={author}>{author}</span>}{item.latestVersionRisk==='high'&&<span className="is-risk">Scripts</span>}</div>
+    <div className="skill-card-footer"><span>{item.updated?'Updated '+fmt(item.updated):originLabel(origin)}</span><button type="button" className="skill-delete-icon" title="Move to Recycle Bin" aria-label={'Delete '+item.name} disabled={busy} onClick={onDelete}><Icon name="trash"/></button></div>
   </article>;
 }
-
-
-
-type ProjectSkillFile = {path:string;sha256:string;size:number};
-type ProjectSkillDetail = {id:string;name:string;description:string;status:string;
-  files:ProjectSkillFile[];editable:boolean;localOnly:boolean};
-type ProjectSkillText = {id:string;path:string;sha256:string;content:string};
-async function projectSkillRead(id:string,path:string):Promise<ProjectSkillText>{
-  const response=await fetch('/api/resources/v1?view=project-skill-file&id='+encodeURIComponent(id)+
-    '&file='+encodeURIComponent(path));
-  const parsed=await response.json() as {ok:boolean;data?:ProjectSkillText;code?:string};
-  if(!response.ok||!parsed.ok||!parsed.data)throw new Error(parsed.code||'Unable to read local Skill');
-  return parsed.data;
-}
-async function projectSkillDetail(id:string):Promise<ProjectSkillDetail>{
-  const response=await fetch('/api/resources/v1?view=project-skill-detail&id='+encodeURIComponent(id));
-  const parsed=await response.json() as {ok:boolean;data?:ProjectSkillDetail;code?:string};
-  if(!response.ok||!parsed.ok||!parsed.data)throw new Error(parsed.code||'Unable to read local Skill');
-  return parsed.data;
-}
-function ProjectSkillEditor({skillId,back}:{skillId:string;back:()=>void}){
-  const [info,setInfo]=useState<ProjectSkillDetail|null>(null);
-  const [file,setFile]=useState('SKILL.md');
-  const [original,setOriginal]=useState('');
-  const [content,setContent]=useState('');
-  const [sha,setSha]=useState('');
-  const [error,setError]=useState('');
-  const [notice,setNotice]=useState('');
-  const [busy,setBusy]=useState(false);
-  const editorState=useRef({original:'',content:''});
-  editorState.current={original,content};
-  const fetchFile=useCallback(async(path:string)=>{
-    const result=await projectSkillRead(skillId,path);
-    setFile(path);setContent(result.content);setOriginal(result.content);setSha(result.sha256);
-    notifyDraftChange();
-  },[skillId]);
-  useEffect(()=>{
-    let active=true;
-    void projectSkillDetail(skillId).then(result=>{
-      if(active){setInfo(result);return fetchFile('SKILL.md');}
-    }).catch(e=>{if(active)setError(String(e));});
-    return()=>{active=false;};
-  },[skillId,fetchFile]);
-  const save=useCallback(async()=>{
-    if(editorState.current.content===editorState.current.original)return true;
-    setBusy(true);setError('');
-    try{
-      const result=await request<{sha256:string}>('project-skill-save',{
-        skillId,filePath:file,content:editorState.current.content,
-        expectedSha256:sha,confirmation:'Save this local Project Skill',
-      });
-      setOriginal(editorState.current.content);setSha(result.sha256);
-      setNotice('Saved to original local Skill · Previous bytes preserved in private backup');
-      setInfo(await projectSkillDetail(skillId));notifyDraftChange();
-      return true;
-    }catch(e){setError(e instanceof Error?e.message:String(e));return false;}
-    finally{setBusy(false);}
-  },[skillId,file,sha]);
-  useEffect(()=>registerEditor('project-skill:'+skillId,{
-    dirty:()=>editorState.current.content!==editorState.current.original,
-    save,
-    discard:()=>{setContent(editorState.current.original);notifyDraftChange();}
-  }),[skillId,save]);
-  const exit=()=>{
-    if(content!==original&&!window.confirm('Discard unsaved local Skill edits?'))return;
-    back();
-  };
-  const selectFile=(name:string)=>{
-    if(name===file)return;
-    if(content!==original&&!window.confirm('Discard edits before switching files?'))return;
-    setError('');setNotice('');void fetchFile(name).catch(e=>setError(String(e)));
-  };
-  return <section className="resources-panel resources-project-editor">
-    <button className="resources-back" type="button" onClick={exit}><Icon name="arrow-left"/> Back to Skills</button>
-    <div className="resources-kind-head"><div><p className="resources-eyebrow">
-      LOCAL PROJECT SKILL · AUTHORITATIVE SOURCE</p>
-      <h2>{info?.name||skillId}</h2><p className="muted">{info?.description||'Loading original Skill...'}</p>
-    </div><span className="resources-project-layer is-private"><Icon name="shield-check"/> Local only</span></div>
-    <div className="resources-kind-caution">
-      Editing updates the original local SKILL.md or reference file. It does not publish remotely,
-      install a new Agent Skill, or run any code. The old file is kept in the local backup.
-    </div>
-    {error&&<p className="error-bar" role="alert">{error}</p>}
-    {notice&&<p className="resources-notice" role="status">{notice}</p>}
-    <div className="resources-filebar" aria-label="Project Skill files">
-      {info?.files.map(entry=><button key={entry.path} type="button"
-        className={'resources-file'+(file===entry.path?' is-active':'')}
-        onClick={()=>selectFile(entry.path)}>{entry.path}</button>)}
-    </div>
-    <label className="resources-project-editor-label">Editing · {file}
-      <textarea className="resources-code" rows={24} spellCheck={false}
-        aria-label="Project Skill content" value={content}
-        onChange={event=>{setContent(event.target.value);notifyDraftChange();}} />
-    </label>
-    <div className="resources-actions">
-      <span className="muted">{content!==original?'Unsaved changes':'Saved'} · Revision SHA: {sha.slice(0,12)}</span>
-      <button className="btn btn-primary" disabled={busy||content===original||!sha}
-        onClick={()=>void save()}><Icon name="check"/> Save Local Skill</button>
-    </div>
-  </section>;
-}
-
-function ProjectSkillCard({skill,open}:{skill:ProjectSkill;open:(id:string)=>void}){
-  return <article className="resources-card resources-project-card">
-    <div className="resources-card-head">
-      <span className="resources-glyph"><Icon name="blocks"/></span>
-      <span className="resources-project-layer is-private"><Icon name="shield-check"/> Local only</span>
-    </div>
-    <button type="button" className="resources-card-title resources-project-name"
-      onClick={()=>open(skill.id)}>{skill.name}</button>
-    <p className="resources-card-description">{skill.description}</p>
-    <div className="resources-card-tags"><span>Project Skill</span><span>Local source</span></div>
-    <div className="resources-card-bottom">
-      <span className="resources-card-detail">{skill.status}</span>
-      <button type="button" className="resources-card-install" onClick={()=>open(skill.id)}>
-        <Icon name="edit"/> View / Edit
-      </button>
-    </div>
+function ProjectSkillCard({skill,open,origin,onDelete,busy}:{skill:ProjectSkill;open:(id:string)=>void;origin:Origin;onDelete:()=>void;busy:boolean}){
+  return <article className={'resources-card resources-project-card skill-glass-card is-'+origin}>
+    <div className="skill-card-name-row"><span className="skill-card-glyph"><Icon name="blocks"/></span><button type="button" className="resources-card-title resources-project-name" onClick={()=>open(skill.id)}>{skill.name}</button></div>
+    <p className="resources-card-description" title={skill.description}>{skill.description}</p>
+    <div className="resources-card-tags"><span>Project Skill</span><span>Local only</span><span>{skill.status}</span></div>
+    <div className="skill-card-footer"><span>{originLabel(origin)}</span><button type="button" className="skill-delete-icon" title="Move to Recycle Bin" aria-label={'Delete '+skill.name} disabled={busy} onClick={onDelete}><Icon name="trash"/></button></div>
   </article>;
 }
 
@@ -627,7 +565,25 @@ function Studio({ busy, run, onCreated }: {
   const [license, setLicense] = useState('');
   return <div className="resources-panel resources-create">
     <p className="resources-eyebrow">RESOURCE STUDIO</p><h2>Make something reusable</h2>
-    <p className="muted">Create a private draft. Save the files, create a version, then Approve beside the resource when ready.</p>
+    <p className="muted">Create a private draft. Save the files, create a version, then approve it in the Skill details when ready.</p>
+    {type === 'skill' && <label className="resources-panel">Upload a Skill ZIP
+      <input type="file" accept=".zip,application/zip" disabled={busy} onChange={event => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = '';
+        if (!file) return;
+        void run(async () => {
+          if (file.size > 16 * 1024 * 1024) throw new Error('Choose a ZIP smaller than or equal to 16 MiB.');
+          const archive = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+            reader.onerror = () => reject(new Error('Could not read the selected ZIP.'));
+            reader.readAsDataURL(file);
+          });
+          onCreated(await request<Detail>('create-skill-from-zip', { archive }));
+        });
+      }} />
+      <small>Choose a ZIP containing one SKILL.md to create a private draft with its files.</small>
+    </label>}
     <div className="resources-form-grid">
       <label>Resource type<select value={type} onChange={e => setType(e.target.value as ResourceType)}>
         {TYPES.filter(t => t.type !== 'all').map(t => <option key={t.type} value={t.type}>{t.label}</option>)}
@@ -644,7 +600,7 @@ function Studio({ busy, run, onCreated }: {
     </div>
     <button className="btn btn-primary" type="button" disabled={busy || !name.trim()} onClick={() =>
       void run(async () => onCreated(await request<Detail>('create-draft', {
-        type, name, category, description, source: { license },
+        type, name, category, description, source: { license, type:'created' },
       })))}><Icon name="plus" /> Create draft</button>
   </div>;
 }
@@ -683,26 +639,39 @@ function Discover({ busy, run, onImported }: {
   </div>;
 }
 
+function VersionFileReader({files,directories=[]}:{files:Files;directories?:string[]}){
+  const [chosen,setChosen]=useState('');
+  const active=chosen in files?chosen:('SKILL.md' in files?'SKILL.md':filesOf(files)[0]||'');
+  return <div className="skill-file-workspace"><FileTree paths={filesOf(files)} directories={directories} active={active} onSelect={setChosen}/><SmartFileEditor key={active} path={active} files={files} value={files[active]} readOnly/></div>;
+}
 function ResourceDetails({ item, busy, run, onNotice, backHref='/resources/skills', backLabel='Back to Skills' }: {
   item: Detail; busy: boolean; run: (work: () => Promise<unknown>) => Promise<void>; onNotice: (value: string) => void;
   backHref?:string;backLabel?:string;
 }) {
   const [files, setFiles] = useState<Files>(item.draft?.files || {});
-  const [fileName, setFileName] = useState('');
   const [license, setLicense] = useState('');
-  const licenseRef = useRef(license); licenseRef.current = license;
-  const filesRef = useRef(files); filesRef.current = files;
+  const [directories,setDirectories]=useState<string[]>(item.draft?.directories||[]);
+  const [savedDraft,setSavedDraft]=useState<Draft|null>(item.draft);
+  const [saving,setSaving]=useState(false);
+  const [saveError,setSaveError]=useState('');
+  const [versionLabel,setVersionLabel]=useState('');
+  const draftStamp=(f:Files,l:string,d:string[])=>JSON.stringify([stamp(f,l),[...d].sort()]);
+  const local=useRef({files,license,directories,savedDraft});
+  local.current={files,license,directories,savedDraft};
   const baselineRef = useRef('');
-  const [newPath, setNewPath] = useState('');
+  const saveInFlight=useRef<Promise<boolean>|null>(null);
   const [selectedVersionId, setSelectedVersionId] = useState('');
   const [version, setVersion] = useState<Version | null>(null);
   const [inspectionError, setInspectionError] = useState('');
   useEffect(() => {
     const nextFiles = item.draft?.files || {};
     const nextLicense = typeof item.draft?.source.license === 'string' ? item.draft.source.license : '';
-    setFiles(nextFiles); setLicense(nextLicense); baselineRef.current = stamp(nextFiles, nextLicense);
-    setFileName(filesOf(nextFiles)[0] || '');
-  }, [item.id, item.draft?.id, item.draft?.revision]);
+    const dirs=item.draft?.directories||[];
+    setFiles(nextFiles);setLicense(nextLicense);setDirectories(dirs);setSavedDraft(item.draft);
+    baselineRef.current=draftStamp(nextFiles,nextLicense,dirs);
+    setSaveError('');setVersionLabel('');
+  }, [item.id, item.draft?.id]);
+  useEffect(()=>setSelectedVersionId(''),[item.id]);
   const versionId = selectedVersionId || item.versions[0]?.id || '';
   useEffect(() => {
     if (!versionId) { setVersion(null); return; }
@@ -711,26 +680,37 @@ function ResourceDetails({ item, busy, run, onNotice, backHref='/resources/skill
       .catch(cause => { if (active) setInspectionError(String(cause)); });
     return () => { active = false; };
   }, [versionId, item.versions]);
-  const activeFile = fileName || filesOf(files)[0] || '';
-  const dirty = stamp(files, license) !== baselineRef.current;
-  const saveDraft = useCallback(async () => {
-    if (!item.draft) return true;
-    try {
-      await request('update-draft', { resourceId: item.id, baseRevision: item.draft.revision,
-        files: filesRef.current, source: { ...item.draft.source, license: licenseRef.current } });
-      baselineRef.current = stamp(filesRef.current, licenseRef.current);
-      return true;
-    } catch { return false; }
-  }, [item.id, item.draft?.id, item.draft?.revision]);
-  useEffect(() => {
-    if (!item.draft) return;
-    return registerEditor('resource-draft:' + item.id, {
-      dirty: () => stamp(filesRef.current, licenseRef.current) !== baselineRef.current,
-      save: saveDraft,
-      discard: () => { setFiles(item.draft?.files || {}); setLicense(
-        typeof item.draft?.source.license === 'string' ? item.draft.source.license : ''); },
-    });
-  }, [item.id, item.draft?.id, saveDraft]);
+  const isDirty=useCallback(()=>draftStamp(local.current.files,local.current.license,local.current.directories)!==baselineRef.current,[]);
+  const dirty=isDirty();
+  const saveDraft=useCallback(async()=>{
+    if(saveInFlight.current)await saveInFlight.current;
+    const sent=local.current;
+    if(!sent.savedDraft||!isDirty())return true;
+    setSaving(true);setSaveError('');
+    const task=(async()=>{
+      try{
+        const result=await request<Detail>('update-draft',{resourceId:item.id,baseRevision:sent.savedDraft!.revision,
+          files:sent.files,source:{...sent.savedDraft!.source,license:sent.license},...(item.type==='skill'?{directories:sent.directories}:{})});
+        if(!result.draft)throw new Error('Draft no longer exists');
+        baselineRef.current=draftStamp(sent.files,sent.license,sent.directories);
+        local.current={...local.current,savedDraft:result.draft};setSavedDraft(result.draft);
+        notifyDraftChange();return true;
+      }catch(e){setSaveError(String(e));return false;}
+      finally{setSaving(false);}
+    })();
+    saveInFlight.current=task;const result=await task;saveInFlight.current=null;return result;
+  },[item.id,item.type,isDirty]);
+  useEffect(()=>{
+    if(!item.draft)return;
+    return registerEditor('resource-draft:'+item.id,{dirty:isDirty,save:saveDraft,discard:()=>{
+      const saved=local.current.savedDraft;if(!saved)return;
+      setFiles(saved.files);setDirectories(saved.directories||[]);setLicense(typeof saved.source.license==='string'?saved.source.license:'');notifyDraftChange();
+    }});
+  },[item.id,item.draft?.id,isDirty,saveDraft]);
+  useEffect(()=>{
+    if(item.type!=='skill'||!item.draft||!dirty||saving||busy||saveError)return;
+    const timer=window.setTimeout(()=>void saveDraft(),1500);return()=>window.clearTimeout(timer);
+  },[files,directories,license,dirty,saving,busy,saveError,item.type,item.draft?.id,saveDraft]);
 
   return <div className="resources-panel resources-detail-page">
     <AppLink to={backHref} className="resources-back"><Icon name="arrow-left" /> {backLabel}</AppLink>
@@ -741,39 +721,19 @@ function ResourceDetails({ item, busy, run, onNotice, backHref='/resources/skill
     </div>
     {item.draft && <>
       <Source source={item.draft.source} />
-      <div className="resources-editor-head"><h3>Edit draft</h3><span>Revision {item.draft.revision}</span></div>
-      <div className="resources-filebar">
-        {filesOf(files).map(path => <button className={activeFile === path ? 'resources-file is-active' : 'resources-file'}
-          type="button" key={path} onClick={() => setFileName(path)}>{path}</button>)}
-      </div>
-      <label>File: {activeFile}
-        {typeof files[activeFile] === 'string' ? <textarea className="resources-code" rows={15}
-          value={asText(files[activeFile])} spellCheck={false}
-          onChange={e => { setFiles(current => ({ ...current, [activeFile]: e.target.value })); notifyDraftChange(); }} />
-          : <pre>Binary file · original bytes preserved</pre>}
-      </label>
-      <div className="resources-add-file">
-        <input aria-label="New file path" value={newPath} onChange={e => setNewPath(e.target.value)}
-          placeholder="references/example.md" />
-        <button className="btn" type="button" disabled={!newPath.trim() || newPath.trim() in files}
-          onClick={() => { const path = newPath.trim(); setFiles(old => ({ ...old, [path]: '' }));
-            setFileName(path); setNewPath(''); notifyDraftChange(); }}>Add file</button>
-        <button className="btn" type="button" disabled={filesOf(files).length <= 1}
-          onClick={() => { const next = { ...files }; delete next[activeFile]; setFiles(next);
-            setFileName(filesOf(next)[0] || ''); notifyDraftChange(); }}>Remove</button>
-      </div>
+      <div className="resources-editor-head"><h3>Edit draft</h3><span>{saving?'Saving…':dirty?'Unsaved changes':'Saved'} · Revision {savedDraft?.revision}</span></div>
+      {saveError&&<p className="error-bar" role="alert">{saveError}</p>}
+      <fieldset className="skill-edit-fieldset" disabled={busy}><SkillDraftTree tree={{files,directories}} skillId={item.type==='skill'?item.id:undefined} protectEntry={item.type==='skill'} onChange={tree=>{setFiles(tree.files);setDirectories(tree.directories);notifyDraftChange();}}/></fieldset>
       <label>License (optional)<select value={license} onChange={e => { setLicense(e.target.value); notifyDraftChange(); }}>
         <option value="">Private · unspecified</option>
         {['company-approved-internal','MIT','Apache-2.0','BSD-3-Clause','CC-BY-4.0'].map(v =>
           <option value={v} key={v}>{v === 'company-approved-internal' ? 'Private-use license (legacy)' : v}</option>)}
       </select></label>
       <div className="resources-actions">
-        <button className="btn" disabled={busy} onClick={() => void run(async () => {
-          if (!await saveDraft()) throw new Error('Draft save failed or revision changed');
-          onNotice('Draft saved');
-        })}><Icon name="check" /> Save draft</button>
-        <button className="btn btn-primary" disabled={busy || dirty} onClick={() => void run(async () => {
-          await request('snapshot', { resourceId: item.id, baseRevision: item.draft?.revision });
+        <button className="btn" disabled={busy||saving||!dirty} onClick={() => void saveDraft().then(ok=>{if(ok)onNotice('Draft saved');})}><Icon name="check" /> Save draft</button>
+        {item.type==='skill'&&<label>Version label (optional)<input value={versionLabel} onChange={e=>setVersionLabel(e.target.value)} placeholder="1.2.0"/></label>}
+        <button className="btn btn-primary" disabled={busy || saving || dirty || !savedDraft} onClick={() => void run(async () => {
+          await request('snapshot', { resourceId: item.id, baseRevision: savedDraft?.revision,...(item.type==='skill'?{label:versionLabel}:{}) });
           onNotice('Version created. Approve it directly below whenever you are ready.');
         })}><Icon name="git-commit" /> Create version</button>
       </div>
@@ -782,19 +742,19 @@ function ResourceDetails({ item, busy, run, onNotice, backHref='/resources/skill
     {item.versions.length > 0 && <section className="resources-version-section">
       <div className="resources-editor-head"><h3>Version library</h3>
         {!item.draft && <button className="btn" disabled={busy} onClick={() => void run(async () =>
-          request('start-revision', { resourceId: item.id, versionId: item.versions[0]?.id }))}>
+          request('start-revision', { resourceId: item.id, versionId }))}>
           <Icon name="edit" /> Edit as new draft
         </button>}</div>
       <label>Selected version<select value={versionId} onChange={e => setSelectedVersionId(e.target.value)}>
-        {item.versions.map(v => <option value={v.id} key={v.id}>v{v.sequence} · {v.review_state} · {fmt(v.created)}</option>)}
+        {item.versions.map(v => <option value={v.id} key={v.id}>v{v.label||v.sequence} · {v.review_state} · {fmt(v.created)}</option>)}
       </select></label>
       {inspectionError && <p role="alert">{inspectionError}</p>}
       {version && version.id === versionId && <div className="resources-version-view">
         <div className="resources-version-tools">
           <span className={'resources-status-badge is-' + (version.review_state === 'approved' ? 'ready' :
             version.review_state === 'pending' ? 'pending' : 'draft')}>{version.review_state}</span>
-          <span className="resources-pill">v{version.sequence}</span>
-          <button className="btn" onClick={() => void exportZip(version.id)
+          <span className="resources-pill">v{version.label||version.sequence}</span>
+          <button className="btn" onClick={() => void exportZip(version.id,item.type==='skill')
             .catch(cause => setInspectionError(String(cause)))}><Icon name="download" /> Export</button>
           {version.review_state === 'pending' && <button className="btn btn-primary" disabled={busy}
             onClick={() => void run(async () => {
@@ -810,13 +770,21 @@ function ResourceDetails({ item, busy, run, onNotice, backHref='/resources/skill
         <Findings findings={version.findings || []} risk={version.risk} />
         <div className="resources-file-reader">
           <strong>Files · {filesOf(version.files).length}</strong>
-          {Object.entries(version.files || {}).map(([path, body]) => <details key={path} open={path === 'SKILL.md' ? true : undefined}>
-            <summary>{path}</summary><pre>{asText(body)}</pre>
-          </details>)}
+          <VersionFileReader files={version.files||{}} directories={version.directories||[]}/>
         </div>
         <small className="muted">SHA-256: <code>{version.sha256}</code></small>
       </div>}
     </section>}
+    {item.type==='skill'&&<SkillUpstreamPanel key={item.id} resourceId={item.id} source={savedDraft?.source||version?.source} blocked={dirty||saving||busy} onMerged={()=>void run(async()=>{
+      const next=await readDetail(item.id);
+      if(next.draft){
+        const l=typeof next.draft.source.license==='string'?next.draft.source.license:'';
+        const d=next.draft.directories||[];
+        baselineRef.current=draftStamp(next.draft.files,l,d);
+        setFiles(next.draft.files);setDirectories(d);setLicense(l);setSavedDraft(next.draft);notifyDraftChange();
+      }
+      onNotice('Selected upstream changes saved to draft.');
+    })}/>}
     {item.versions.length === 0 && !item.draft && <p className="muted">No versions yet.</p>}
   </div>;
 }

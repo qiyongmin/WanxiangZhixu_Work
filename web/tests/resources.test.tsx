@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
 import { ResourcesHub } from '../src/components/resources/ResourcesHub';
 import { cleanup, click, flush, render } from './helpers';
 
@@ -23,6 +24,15 @@ const fetchMock = vi.fn((url: string, options?: RequestInit) => {
         versions:[] });
     }
   }
+  if (url.includes('view=skill-studio-catalog')) return reply(Object.fromEntries([
+    ...projectSkills.map(p=>['project:'+p.id,{skill_id:'project:'+p.id,origin:'mine',comments:'',revision:0,updated:''}]),
+    ...privateResources.filter(p=>p.type==='skill').map(p=>[p.id,{skill_id:p.id,origin:'external',sourceOwner:p.tags instanceof Array&&p.tags.includes('mattpocock')?'mattpocock':undefined,comments:'',revision:0,updated:''}])
+  ]));
+  if (url.includes('view=useful-links')) return reply([]);
+  if (url.includes('view=project-skill-workspace')) return reply({
+    id:'work.example',name:'local-workflow',description:'Local',activeHash:'a'.repeat(64),
+    files:{'SKILL.md':'# Local Skill Instructions'},directories:[],draft:null,versions:[],conflict:false,
+  });
   if (url.includes('view=project-skill-detail')) return reply({
     id:'work.example',name:'local-workflow',description:'Local',status:'active',
     files:[{path:'SKILL.md',sha256:'a'.repeat(64),size:70}],editable:true,localOnly:true,
@@ -51,7 +61,7 @@ describe('AI Resources Hub', () => {
     expect(Array.from(c.querySelectorAll('.resources-tab')).map(x => x.textContent))
       .toEqual(['Skills','Prompts','MCP','Agents']);
     const actions = Array.from(c.querySelectorAll('.resources-top-actions button'))
-      .map(x => x.textContent?.trim());
+      .map(x => x.getAttribute('aria-label')||x.textContent?.trim());
     expect(actions).toContain('Discover');
     expect(actions).not.toContain('Activity');
     await flush();
@@ -70,49 +80,56 @@ describe('AI Resources Hub', () => {
     expect(c.textContent).toContain('private-workflow');
     expect(c.textContent).toContain('work-hub');
     expect(c.textContent).toContain('Local only');
-    expect(c.textContent).toContain('View / Edit');
+    expect(c.querySelectorAll('.skill-delete-icon')).toHaveLength(2);
     expect(c.textContent).toContain('Skills stay local');
     expect(c.querySelectorAll('.resources-project-card')).toHaveLength(2);
   });
-  it('opens the original local Project Skill source for in-place editing', async () => {
+  it('opens Project Skill content as a draft workspace and requires explicit Apply', async () => {
     projectSkills=[{id:'work.example',name:'local-workflow',description:'Local',
       status:'active',layer:'local',source:'project-registry'}];
     const c=render(<ResourcesHub tab="skills" />);
     await flush();
-    click(c.querySelector<HTMLButtonElement>('.resources-project-card .resources-card-install')!);
+    click(c.querySelector<HTMLButtonElement>('.resources-project-card .resources-card-title')!);
     await flush();
     expect(c.querySelector('.resources-project-editor')).not.toBeNull();
-    const textarea=c.querySelector<HTMLTextAreaElement>('textarea[aria-label="Project Skill content"]');
+    const textarea=c.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit SKILL.md"]');
     expect(textarea?.value).toBe('# Local Skill Instructions');
-    expect(c.textContent).toContain('Save Local Skill');
-    expect(c.textContent).toContain('It does not publish remotely');
-    expect(fetchMock.mock.calls.some(([url])=>url.includes('view=project-skill-file'))).toBe(true);
+    expect(c.textContent).toContain('Save draft');
+    expect(c.textContent).toContain('Apply Changes');
+    expect(c.textContent).toContain('Autosave writes a private draft');
+    expect(fetchMock.mock.calls.some(([url])=>url.includes('view=project-skill-workspace'))).toBe(true);
+    expect(fetchMock.mock.calls.some(([url])=>url.includes('view=project-skill-file'))).toBe(false);
   });
-  it('keeps imported Skill status filters and direct approval', async () => {
+  it('collapses external author groups, supports category grouping, and keeps delete separate from opening', async () => {
     privateResources=[
       {id:'a'.repeat(32),name:'code-review',type:'skill',category:'Engineering',description:'Review code',
         visibility:'private',tags:['mattpocock'],updated:'2026-11-18T00:00:00Z',
-        revision:1,hasDraft:false,latestReviewState:'pending',
-        latestVersionId:'c'.repeat(32),latestVersionRisk:'low'},
+        revision:1,hasDraft:false,latestReviewState:'pending',latestVersionId:'c'.repeat(32),latestVersionRisk:'low'},
       {id:'b'.repeat(32),name:'software-factory',type:'skill',category:'Experimental / In Progress',
         description:'Experimental',visibility:'private',tags:['mattpocock'],
         updated:'2026-11-18T00:00:00Z',revision:1,hasDraft:true,latestReviewState:null},
     ];
     const c=render(<ResourcesHub tab="skills" />);
     await flush();
-    const headers=Array.from(c.querySelectorAll('.resources-group-head h2')).map(x=>x.textContent);
-    expect(headers).toContain('Engineering');
-    expect(headers).toContain('Experimental / In Progress');
-    expect(Array.from(c.querySelectorAll('.resources-status-badge')).map(x=>x.textContent?.trim()))
-      .toEqual(['Needs approval','Draft']);
-    click(c.querySelector<HTMLButtonElement>('.resources-inline-approve')!);
-    await flush();
-    expect(c.textContent).toContain('Approved');
-    const call=fetchMock.mock.calls.find(([url, options])=>
-      url==='/api/resources/v1' && options?.method==='POST');
-    const payload=JSON.parse(String(call![1]?.body));
-    expect(payload).toMatchObject({action:'review',versionId:'c'.repeat(32),decision:'approve'});
-    expect(payload).not.toHaveProperty('operatorPassphrase');
+    const external=c.querySelector('.skill-origin-section.is-external .skill-section-toggle')!;
+    expect(external.getAttribute('aria-expanded')).toBe('false');
+    expect(c.querySelectorAll('.skill-glass-card')).toHaveLength(0);
+    click(external);
+    expect(c.querySelector('.skill-group-toggle')?.textContent).toContain('mattpocock');
+    expect(c.querySelector('.skill-group-toggle')?.getAttribute('aria-expanded')).toBe('false');
+    click(c.querySelector('.skill-group-toggle')!);
+    expect(c.querySelectorAll('.skill-glass-card')).toHaveLength(2);
+    expect(c.querySelector('[aria-label="Delete code-review"]')?.textContent).toBe('');
+    expect(c.querySelector('.skill-glass-card .resources-card-title')?.getAttribute('href')).toContain('a'.repeat(32));
+    expect(c.querySelector('.resources-inline-approve')).toBeNull();
+    const select=c.querySelector<HTMLSelectElement>('[aria-label="Group external skills by"]')!;
+    act(()=>{select.value='category';select.dispatchEvent(new Event('change',{bubbles:true}));});
+    expect(Array.from(c.querySelectorAll('.skill-group-toggle')).map(x=>x.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('Engineering'),expect.stringContaining('Experimental / In Progress')]));
+    expect(c.querySelectorAll('.skill-glass-card')).toHaveLength(0);
+    const search=c.querySelector<HTMLInputElement>('[aria-label="Search resources"]')!;
+    act(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(search,'code-review');search.dispatchEvent(new Event('input',{bubbles:true}));});
+    expect(c.querySelectorAll('.skill-glass-card')).toHaveLength(1);
+    expect(c.querySelector('.skill-glass-card')?.textContent).toContain('Needs approval');
   });
   it('provides MCP-specific configuration fields, not an executable connection', async () => {
     const c=render(<ResourcesHub tab="mcp" />);

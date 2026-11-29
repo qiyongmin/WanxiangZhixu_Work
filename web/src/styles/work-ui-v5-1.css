@@ -107,6 +107,4 @@
   .l1-primary-shortcuts .l1-icon-strip { max-width: 54vw; }
   .node-detail-focus > .l1-quick-access.is-inherited .l1-icon-strip { max-width: 56vw; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .l1-project-brief > summary > svg:last-child { transition: none; }
-}
+

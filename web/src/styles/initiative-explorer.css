@@ -242,10 +242,7 @@
   .l1-quick-access { padding-inline: 6px; }
   .l1-shortcut-manager { inset-inline-start: 0; width: min(100%, 520px); max-height: 62dvh; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .l1-shortcut-icon { transition: none; }
-  .l1-shortcut-icon:hover, .l1-shortcut-icon:focus-visible { transform: none; }
-}
+
 .l1-status-breakdown { margin: 0 0 var(--sp-3); }
 .l1-status-breakdown summary { cursor: pointer; font-size: var(--fs-compact); font-weight: 700; color: var(--text-muted); }
 .l1-status-counts { display: flex; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-2) 0; }

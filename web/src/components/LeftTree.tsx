@@ -319,7 +319,6 @@ export function LeftTree({ view, selectedId }: Props) {
               (event)=>{ if(draggedNode.current)event.preventDefault(); }}
             onDrop={isSection ? (event) => onSectionDrop(event, item.id) :
               (event)=>onNodeDrop(event,key)}
-            style={{ paddingInlineStart: `calc(var(--sp-2) + ${item.level - 1} * var(--sp-4))` }}
           >
             {isSection ? (
               <>
