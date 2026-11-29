@@ -14,7 +14,7 @@ import { ShortcutIcon, visualShortcutKind } from './ShortcutIcon';
 const KINDS: Array<{ id: ResourceLinkKind; title: string; short: string }> = [
   { id: 'folder', title: 'Windows / WSL folder', short: 'Folder' },
   { id: 'sharepoint', title: 'SharePoint', short: 'SharePoint' },
-  { id: 'eridoc', title: 'EriDoc', short: 'EriDoc' },
+  { id: 'eridoc', title: 'Document link', short: 'Document' },
   { id: 'teams', title: 'Microsoft Teams Group / Channel', short: 'Teams' },
   { id: 'link', title: 'Other useful link', short: 'Web' },
 ];
@@ -305,7 +305,7 @@ export function QuickAccess({ node, inherited = false }: { node: NodeDTO; inheri
                 onChange={(event) => setDraft((item) => ({ ...item, target: event.target.value }))}/></label>
             {draft.kind === 'folder' ?
               <p className="muted l1-shortcut-hint">Opens Explorer on the Windows computer running KB_Work, not on a remote device. Folder contents are not imported.</p> :
-              <p className="muted l1-shortcut-hint">Bookmark only; this does not connect Teams, SharePoint or EriDoc APIs.</p>}
+              <p className="muted l1-shortcut-hint">Bookmark only; this does not connect external service APIs.</p>}
             <div className="l1-shortcut-form-actions">
               <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save shortcut'}</button>
               <button className="btn" type="button" onClick={cancel} disabled={busy}>Cancel</button>

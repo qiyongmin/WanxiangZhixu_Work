@@ -7,6 +7,7 @@ Git refs, remotes or index are mutated; private contents are never printed.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import subprocess
 from pathlib import Path
@@ -21,7 +22,11 @@ PRIVATE_PREFIXES = (
 )
 PRIVATE_NAMES = {"AGENTS.md", ".gitlab-ci.yml"}
 REQUIRED_PUBLIC = {
-    ".github/workflows/ci.yml", ".gitignore", "README.md",
+    ".github/workflows/ci.yml", ".gitignore", "README.md", "README.zh-CN.md",
+    "docs/GETTING_STARTED.md", "docs/USER_GUIDE.md", "docs/GALLERY.md",
+    "docs/assets/connected-workspace.svg", "docs/screenshots/manifest.json",
+    "tools/work_screenshot.py", "tools/work_screenshot_assets.py", "tools/work_screenshot_browser.cjs",
+    "tools/work_demo_showcase.py", "tests/test_work_screenshot_assets.py",
     "PUBLIC_RELEASE.md", "SECURITY.md", "CONTRIBUTING.md",
     "THIRD_PARTY_NOTICES.md", "UI_DESIGN_SYSTEM.md",
     "ARCHITECTURE.md", "DATA_MODEL.md", "DEVELOPMENT.md",
@@ -49,8 +54,10 @@ def inspect_history(root: Path) -> dict:
     """Inspect path names, not contents; even a clean path audit is not a full secret scan."""
     if not (root / ".git").exists():
         return {"checked": False, "commitCount": 0, "privatePathsEverCommitted": [],
-                "safeToReuseHistory": False, "reason": "No existing history assessed"}
-    commits = _run(root, "rev-list", "--all")
+                "safeToReuseHistory": False, "complete": False, "pathChecksPass": False,
+                "reason": "No existing history assessed"}
+    complete = _run(root, "rev-parse", "--is-shallow-repository") == ["false"]
+    commits = _run(root, "rev-list", "--all", "HEAD")
     found: set[str] = set()
     for commit in commits:
         for path in _run(root, "ls-tree", "-r", "--name-only", commit):
@@ -60,12 +67,12 @@ def inspect_history(root: Path) -> dict:
         "checked": True,
         "commitCount": len(commits),
         "privatePathsEverCommitted": sorted(found),
-        "safeToReuseHistory": False,
-        "reason": ("Historical private paths exist; use a NEW initial commit from the "
-                   "reviewed source-only snapshot, never mirror/fork old refs"
-                   if found else
-                   "Path-only history inspection cannot prove old commits secret-free; "
-                   "use a NEW initial commit from the reviewed source-only snapshot"),
+        "safeToReuseHistory": False,  # compatibility: path inspection cannot certify secrets
+        "complete": complete,
+        "pathChecksPass": complete and not found,
+        "reason": ("Historical private paths detected; stop and review separately" if found else
+                   "Shallow history; fetch complete history for this check" if not complete else
+                   "Available history path check passed; content review remains separate"),
     }
 
 
@@ -80,12 +87,14 @@ def audit(root: Path = ROOT) -> dict:
                      p.startswith(PRIVATE_PREFIXES) or p.startswith(".git/"))
     missing = sorted(REQUIRED_PUBLIC - set(selected))
     history = inspect_history(root)
-    automated_candidate = not private and not missing and scan["passAutomatedChecks"]
+    outside = gitlab_preflight.ignored_tracked_paths()
+    automated_candidate = not private and not missing and not outside and scan["passAutomatedChecks"]
     return {
-        "format": "kb-work-github-public-source-v1",
+        "format": "kb-work-github-public-source-v2",
         "candidateFileCount": len(selected),
         "sourceCandidateAutomatedChecksPass": automated_candidate,
         "privateFilesInCandidate": private,
+        "trackedOutsideAllowlist": outside,
         "missingRequiredPublicFiles": missing,
         "sourceScanIssues": scan["issues"],
         "binaryRequireProvenanceReview": scan["binaryRequireProvenanceReview"],
@@ -96,17 +105,20 @@ def audit(root: Path = ROOT) -> dict:
         "modeAStandaloneRemainsMandatory": True,
         "modeBCentralPortalRemainsOptionalAndDisabled": True,
         "remainingReleaseSteps": [
-            "Export and inspect ONLY the source allowlist; do not reuse legacy Git history",
-            "Review bundled third-party dependency licenses and real source examples",
-            "Review Git author email, final staged files, GitHub security settings and CI",
+            "Review exact staged changes and third-party dependency licenses",
+            "Review author metadata, repository security settings and CI",
         ],
-        "next": ("Export the audited source-only review copy to a NEW directory. "
-                 "Create a separate initial Git commit with no legacy refs or local data; "
-                 "never mirror the old GitLab history."),
+        "next": ("Maintain the established public history. Review staged source and test results. "
+                 "For a new repository, export a separate source-only snapshot without private refs."),
     }
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--require-history", action="store_true", help="Require a complete, clean path history (CI)")
+    args = parser.parse_args()
     report = audit()
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    raise SystemExit(0 if report["sourceCandidateAutomatedChecksPass"] else 2)
+    history = report["existingGitHistory"]
+    history_ok = not history["privatePathsEverCommitted"] and (not args.require_history or history["pathChecksPass"])
+    raise SystemExit(0 if report["sourceCandidateAutomatedChecksPass"] and history_ok else 2)

@@ -1,6 +1,6 @@
 # KB_Work Development Guide
 
-For a first-time colleague, begin with [README.md](README.md) (English) or [Windows + WSL2 安装说明](DEPLOYMENT_WINDOWS_WSL_ZH.md) (Chinese). **Validated baseline:** Ubuntu 24.04 under WSL2, Python 3.12, Node.js 22 (>=22.12), optional LibreOffice for Office-to-PDF preview and optional openpyxl for XLSX Sheet Browser. Native Windows Python/Explorer/service shutdown are not yet end-to-end supported; start in WSL, not Windows PowerShell.
+For a new contributor, begin with [README.md](README.md) (English) or [Windows + WSL2 安装说明](DEPLOYMENT_WINDOWS_WSL_ZH.md) (Chinese). **Validated baseline:** Ubuntu 24.04 under WSL2, Python 3.12, Node.js 22 (>=22.12), optional LibreOffice for Office-to-PDF preview and optional openpyxl for XLSX Sheet Browser. Native Windows Python/Explorer/service shutdown are not yet end-to-end supported; start in WSL, not Windows PowerShell.
 
 ## Prepare a clean source-only checkout
 
@@ -21,7 +21,7 @@ The initializer starts with **zero Work records**, four Sections, empty File Hub
 
 ## Local checks
 
-`python tools/work_doctor.py` is a read-only first-run diagnostic. It reports missing required tools, optional LibreOffice/Excel preview capabilities and the source/build/initialization state. The doctor checks installed cryptography against the documented requirements range and may warn on legacy global Python environments; fresh colleagues should use their own `.venv`. If the app has not been initialized and built yet, `readyToStart=false` is expected.
+`python tools/work_doctor.py` is a read-only first-run diagnostic. It reports missing required tools, optional LibreOffice/Excel preview capabilities and the source/build/initialization state. The doctor checks installed cryptography against the documented requirements range and may warn on legacy global Python environments; new users should use their own `.venv`. If the app has not been initialized and built yet, `readyToStart=false` is expected.
 
 
 ```bash
@@ -45,6 +45,6 @@ Browser checks must use an independent local fixture or read-only access to port
 - Preserve Design Tokens, visual styles, Section/Pages layouts, Notes CAS, Materials lineage and deep links. Avoid another version-specific stylesheet when a reusable component rule suffices.
 - First verify obsolete assets are genuinely unreferenced; do not use `git clean` as a cleanup method.
 
-## GitLab governance
+## Public source maintenance
 
-Only generic Work code and synthetic fixtures may be staged. The local `.gitignore` is a source allowlist, not a substitute for privacy scanning; old GitLab history must not be mirrored to GitHub. See `PUBLIC_RELEASE.md`, `SECURITY.md` and the MIT `LICENSE`.
+Only generic Work code and synthetic fixtures may be staged. The local `.gitignore` is a source allowlist, not a substitute for privacy scanning; do not import unrelated private history. See `PUBLIC_RELEASE.md`, `SECURITY.md` and the MIT `LICENSE`.

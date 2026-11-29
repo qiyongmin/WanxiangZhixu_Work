@@ -1,4 +1,4 @@
-"""Inspect exactly the proposed InnerSource Git selection, including TS/TSX/SVG.
+"""Inspect exactly the proposed public source selection, including TS/TSX/SVG.
 
 No live database, attachments or ignored files are opened. Reports only category,
 path and line (never prints possible credentials). The author credit is an explicit
@@ -10,6 +10,10 @@ from collections import Counter
 from pathlib import Path
 import re
 import json
+if __package__:
+    from . import work_screenshot_assets
+else:
+    import work_screenshot_assets
 
 ROOT = Path(__file__).resolve().parents[1]
 TEXT_EXTS = {
@@ -72,6 +76,9 @@ def scan(root: Path, selected: list[str]) -> dict:
     issues: list[dict] = []
     binary: list[str] = []
     scanned = 0
+    reviewed = work_screenshot_assets.review(root, selected)
+    issues.extend(reviewed['issues'])
+    approved = set(reviewed['approved'])
     for path in sorted(set(selected)):
         if path.startswith(BLOCKED_PATHS) or path == "AGENTS.md":
             issues.append({"path": path, "line": 0, "type": "runtime_or_private"})
@@ -83,6 +90,8 @@ def scan(root: Path, selected: list[str]) -> dict:
         if not item.is_file():
             issues.append({"path": path, "line": 0, "type": "missing"})
             continue
+        if path in approved:
+            continue  # Strict image gate already checked bytes, metadata and manifest.
         if item.stat().st_size > 5_000_000:
             binary.append(path)
             continue
@@ -108,11 +117,12 @@ def scan(root: Path, selected: list[str]) -> dict:
         "candidateFiles": len(selected),
         "textScanned": scanned,
         "binaryRequireProvenanceReview": sorted(binary),
+        "reviewedImageAssets": sorted(approved),
         "issues": issues,
         "issueCounts": dict(sorted(Counter(hit["type"] for hit in issues).items())),
         "passAutomatedChecks": not issues and not binary,
         "authorExceptionPaths": sorted(ALLOWED_AUTHOR_PATHS),
-        "releaseStatus": "Source checks are automated; inspect third-party licenses and export a fresh Git history before publishing",
+        "releaseStatus": "Review exact staged changes and third-party licenses before publishing",
     }
 
 

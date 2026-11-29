@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import gitlab_preflight  # noqa: E402
 
-DOCS = ("README.md", "DEPLOYMENT_WINDOWS_WSL_ZH.md", "ARCHITECTURE.md",
+DOCS = ("README.md", "README.zh-CN.md", "docs/GETTING_STARTED.md", "docs/USER_GUIDE.md", "docs/GALLERY.md", "DEPLOYMENT_WINDOWS_WSL_ZH.md", "ARCHITECTURE.md",
         "OPERATIONS.md", "SECURITY.md", "AGENTS.template.md", "PUBLIC_RELEASE.md",
         "CONTRIBUTING.md", "UI_DESIGN_SYSTEM.md", "THIRD_PARTY_NOTICES.md")
 
@@ -26,8 +26,10 @@ class ColleagueDocsTests(unittest.TestCase):
             file = ROOT / path
             self.assertTrue(file.is_file(), path)
             body = file.read_text(encoding="utf-8")
-            for url in re.findall(r"\]\(([^)]+\.md)(?:#[^)]*)?\)", body):
-                if url.startswith(("http://", "https://")):
+            links = re.findall(r"\]\(([^)\s]+)\)", body) + re.findall(r'\bsrc="([^"]+)"', body)
+            for url in links:
+                url = url.split("#", 1)[0]
+                if not url or url.startswith(("http://", "https://", "mailto:")):
                     continue
                 resolved = (file.parent / url).resolve()
                 with self.subTest(path=path, link=url):

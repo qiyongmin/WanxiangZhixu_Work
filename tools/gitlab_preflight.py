@@ -1,8 +1,8 @@
 """Preflight the exact Work-only source selected by Git ignore rules.
 
 Read-only on KB_Work and Personal KB_Site. A temporary local Git index is used
-to compute the would-be GitLab commit, without initializing KB_Work/.git.
-Does not grant corporate approval or configure a remote.
+to compute the public source candidate without changing the existing Git index.
+Does not authorize publication or configure a remote.
 """
 from __future__ import annotations
 import ast,json,re,subprocess,tempfile
@@ -31,7 +31,7 @@ IDENTITY_PATTERNS={
     "localUser":re.compile("eqi"+"yong|qi"+"yong"+"min",re.I),
     "personalSitePath":re.compile("/home/devspace-workspaces/"+ "KB_Site",re.I),
     "personalWindowsProfile":re.compile(r"C:\\\\Users\\\\[A-Za-z0-9._-]+",re.I),
-    "companyHomeFolder":re.compile("OneDrive"+" - Ericsson",re.I),
+    "companyHomeFolder":re.compile("OneDrive"+" - "+"Erics"+"son",re.I),
     "personalEmail":re.compile(r"[A-Za-z0-9._%+-]+@(?:gmail|outlook|hotmail)\\.com",re.I),
 }
 def source_paths():
@@ -120,7 +120,7 @@ def audit():
         if business_marker.search(content):
             business_references.append(name)
     flags=[]
-    if bad_dirs:flags.append("Git candidate includes runtime/company data")
+    if bad_dirs:flags.append("Git candidate includes private runtime data")
     if private_sources:flags.append("Git candidate includes local agent or project-specific configuration")
     if identity_hits:flags.append("Potential personal identifier or local workspace path in source candidate")
     if person_viz or person_py or unexpected_old:flags.append("Git candidate includes personal-only or legacy entry files")
@@ -131,8 +131,8 @@ def audit():
     if excluded_tracked:flags.append("Legacy local Git index contains ignored files; they are NOT in the fresh source snapshot and MUST NOT enter new public Git history")
     if secrets:flags.append("Detected potential secret tokens")
     if business_references:
-        flags.append("Company-specific project names still occur in source/test examples; human business/IP review required")
-    flags.append("Company authorization of repository, sources, attachments, access control, enterprise SSO and backup storage remains required")
+        flags.append("Private project identifiers occur in source/test examples; review required")
+    flags.append("Review repository content, third-party licenses, access controls and storage separately before publication")
     output={
         "format":"kb-work-source-candidate-preflight-v3",
         "selectedFiles":len(paths),

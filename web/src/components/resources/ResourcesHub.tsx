@@ -269,7 +269,7 @@ export function ResourcesHub({ tab, id }: { tab: View; id?: string }) {
         </div>
       </div>
       <p className="resources-summary"><strong>{filtered.length}</strong> local Skills
-        <span> · Project Skills and Imported Skills are managed together · No GitLab Skill publishing</span></p>
+        <span> · Project Skills and Imported Skills are managed together · Skills stay local</span></p>
       {filtered.length === 0 && <div className="resources-empty">
         <Icon name="folder" /><h2>{catalog.length === 0 ? 'Your Skills library is ready' : 'No matching Skills'}</h2>
         <p className="muted">Try another filter or import a Skill.</p>
@@ -418,7 +418,7 @@ function ProjectSkillEditor({skillId,back}:{skillId:string;back:()=>void}){
       <h2>{info?.name||skillId}</h2><p className="muted">{info?.description||'Loading original Skill...'}</p>
     </div><span className="resources-project-layer is-private"><Icon name="shield-check"/> Local only</span></div>
     <div className="resources-kind-caution">
-      Editing updates the original local SKILL.md or reference file. It does not publish to GitLab,
+      Editing updates the original local SKILL.md or reference file. It does not publish remotely,
       install a new Agent Skill, or run any code. The old file is kept in the local backup.
     </div>
     {error&&<p className="error-bar" role="alert">{error}</p>}
@@ -637,7 +637,7 @@ function Studio({ busy, run, onCreated }: {
       <label>License (optional)<select value={license} onChange={e => setLicense(e.target.value)}>
         <option value="">Private · unspecified</option>
         {['company-approved-internal','MIT','Apache-2.0','BSD-3-Clause','CC-BY-4.0'].map(value =>
-          <option value={value} key={value}>{value}</option>)}
+          <option value={value} key={value}>{value === 'company-approved-internal' ? 'Private-use license (legacy)' : value}</option>)}
       </select></label>
       <label className="resources-wide">Description<textarea rows={3} maxLength={1500} value={description}
         onChange={e => setDescription(e.target.value)} placeholder="When should an agent use this resource?" /></label>
@@ -658,7 +658,7 @@ function Discover({ busy, run, onImported }: {
   return <div className="resources-panel">
     <p className="resources-eyebrow">DISCOVER</p><h2>Bring in a new Skill</h2>
     <p className="muted">Import from a local WSL Skill folder or ZIP, or a public GitHub/GitLab repository.
-      Imported content is untrusted and never executed. Corporate GitLab networking still requires approval.</p>
+      Imported content is untrusted and never executed. Only supported public repository URLs are accepted.</p>
     <div className="resources-form-grid">
       <label>Source type<select value={sourceType} onChange={e => { setSourceType(e.target.value as 'local' | 'url'); setPreview(null); }}>
         <option value="local">Local folder / ZIP</option><option value="url">Public Git repository</option>
@@ -765,7 +765,7 @@ function ResourceDetails({ item, busy, run, onNotice, backHref='/resources/skill
       <label>License (optional)<select value={license} onChange={e => { setLicense(e.target.value); notifyDraftChange(); }}>
         <option value="">Private · unspecified</option>
         {['company-approved-internal','MIT','Apache-2.0','BSD-3-Clause','CC-BY-4.0'].map(v =>
-          <option value={v} key={v}>{v}</option>)}
+          <option value={v} key={v}>{v === 'company-approved-internal' ? 'Private-use license (legacy)' : v}</option>)}
       </select></label>
       <div className="resources-actions">
         <button className="btn" disabled={busy} onClick={() => void run(async () => {

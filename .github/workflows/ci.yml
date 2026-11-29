@@ -16,15 +16,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Inspect source allowlist and history, run privacy unit tests
         run: |
-          python3 tools/work_github_public.py
+          python3 tools/work_github_public.py --require-history
           python3 tools/work_source_audit.py
-          python3 -m unittest tests.test_work_source_audit tests.test_work_github_public tests.test_work_ui_design_system -q
+          python3 -m unittest tests.test_work_source_audit tests.test_work_github_public tests.test_work_ui_design_system tests.test_work_install_docs tests.test_work_screenshot_assets -q
 
   python-tests:
     runs-on: ubuntu-latest
@@ -39,7 +40,7 @@ jobs:
       - run: python3 -m pip install -r requirements.txt
       - run: |
           python3 -m unittest \
-            tests.test_work_clean_init tests.test_work_demo \
+            tests.test_work_clean_init tests.test_work_demo tests.test_work_demo_showcase \
             tests.test_work_doctor tests.test_work_install_docs \
             tests.test_work_office_headless_smoke tests.test_work_housekeeping \
             tests.test_work_backup_private tests.test_work_v2_release_gate \
@@ -84,5 +85,11 @@ jobs:
       - run: python3 -m pip install -r requirements.txt
       - name: Prime npm cache for isolated offline clone
         run: npm --prefix web ci --ignore-scripts
-      - name: Clone, initialize zero records, build, run localhost API smoke
+      - name: Install isolated browser test dependency
+        run: |
+          npm install --prefix "$RUNNER_TEMP/kbw-browser" --no-save --ignore-scripts playwright@1.63.0
+          "$RUNNER_TEMP/kbw-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Clone, initialize zero records, build, run localhost API and browser smoke
+        env:
+          KB_WORK_PLAYWRIGHT_PATH: ${{ runner.temp }}/kbw-browser/node_modules/playwright
         run: python3 -m unittest tests.test_work_gitlab_fresh_clone -q

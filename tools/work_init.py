@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Initialize an empty, company-approved KB_Work clone without importing user data.
+"""Initialize an empty, standalone KB_Work clone without importing user data.
 
 This is NOT a migration or a restore. It refuses to initialize over an existing
 Work SQLite database. Real records, File Hub attachments and personal/project
@@ -51,7 +51,7 @@ def prepare_assets(root: Path) -> dict:
     if agent_template.is_file() and not agent.exists():
         agent.write_bytes(agent_template.read_bytes())
     # Only when called inside this checkout: build registry from the skills
-    # actually present in the GitLab starter, never from another user's site.
+    # actually present in the local checkout, never from another user's site.
     if root == ROOT and not (data / "project-skills.json").exists():
         import project_skills
         with redirect_stdout(io.StringIO()):

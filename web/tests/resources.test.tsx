@@ -71,7 +71,7 @@ describe('AI Resources Hub', () => {
     expect(c.textContent).toContain('work-hub');
     expect(c.textContent).toContain('Local only');
     expect(c.textContent).toContain('View / Edit');
-    expect(c.textContent).toContain('No GitLab Skill publishing');
+    expect(c.textContent).toContain('Skills stay local');
     expect(c.querySelectorAll('.resources-project-card')).toHaveLength(2);
   });
   it('opens the original local Project Skill source for in-place editing', async () => {
@@ -85,7 +85,7 @@ describe('AI Resources Hub', () => {
     const textarea=c.querySelector<HTMLTextAreaElement>('textarea[aria-label="Project Skill content"]');
     expect(textarea?.value).toBe('# Local Skill Instructions');
     expect(c.textContent).toContain('Save Local Skill');
-    expect(c.textContent).toContain('It does not publish to GitLab');
+    expect(c.textContent).toContain('It does not publish remotely');
     expect(fetchMock.mock.calls.some(([url])=>url.includes('view=project-skill-file'))).toBe(true);
   });
   it('keeps imported Skill status filters and direct approval', async () => {

@@ -1,6 +1,6 @@
 # KB_Work Operations & Housekeeping
 
-**Current mode:** localhost-only / default port 8001. This is not a supported multi-user service. New employees: follow [README.md](README.md) or the [Chinese Windows + WSL2 setup guide](DEPLOYMENT_WINDOWS_WSL_ZH.md). The verified local environment uses Ubuntu 24.04 in WSL2, Python 3.12, Node 22 and LibreOffice 24.2. Native Windows stop/Explorer support remains unvalidated.
+**Current mode:** localhost-only / default port 8001. This is not a supported multi-user service. New users: follow [README.md](README.md) or the [Chinese Windows + WSL2 setup guide](DEPLOYMENT_WINDOWS_WSL_ZH.md). The verified local environment uses Ubuntu 24.04 in WSL2, Python 3.12, Node 22 and LibreOffice 24.2. Native Windows stop/Explorer support remains unvalidated.
 
 ## Service health
 
@@ -37,7 +37,7 @@ The `--quiescent` flag is an operator assertion that there are no ongoing writes
 
 ## AI Resources Hub V1.1 · streamlined personal library
 
-The local web UI is `/app/resources/skills` (primary tabs: Skills, Prompts, MCP, Agents; toolbar: Discover, Activity, Installations). There is **no separate Reviews tab**: each resource card and version detail provides inline Approve. Four resource types are stored and versioned locally. Native deployment currently supports **Skills** to WSL-local Codex, Claude Code, Cursor and OpenCode directories with per-target preview, drift detection and explicit rollback. MCP service execution, remote Portal pairing, enterprise SSO, automatic public Pull Requests and other resource-type activation are **not** enabled. Always follow company rules before importing or installing external code; static checks cannot certify safety.
+The local web UI is `/app/resources/skills` (primary tabs: Skills, Prompts, MCP, Agents; toolbar: Discover, Activity, Installations). There is **no separate Reviews tab**: each resource card and version detail provides inline Approve. Four resource types are stored and versioned locally. Native deployment currently supports **Skills** to WSL-local Codex, Claude Code, Cursor and OpenCode directories with per-target preview, drift detection and explicit rollback. MCP service execution, remote Portal pairing, remote authentication, automatic public Pull Requests and other resource-type activation are **not** enabled. Review external code before importing or installing it; static checks cannot certify safety.
 
 In this personal localhost-only workflow **no operator password setup is required**. Clicking **Approve** on a pending resource records approval of its immutable version; it does not run code or install anything. Installing a Skill still requires previewing the destination, explicit confirmation, and handling conflicting files. The restricted Agent MCP interface still has no approve/install/execute capability. Do not expose this unauthenticated local service to other users or a network.
 
@@ -53,7 +53,7 @@ python3 tools/kbw.py resources list --type prompt
 
 The opt-in restricted MCP bridge runs as a **local stdio process** with `python3 tools/work_resources_mcp.py`; configure it only in an Agent already authorized to access these local resources. It is not an HTTP server. It offers search, local read, draft creation, static validation and submit-for-review; it offers no approve/install/execute tools. **By default it cannot discover pre-existing Private resources**; explicitly delegate individual approved Resource IDs via the MCP process environment variable `KB_WORK_RESOURCE_AGENT_ALLOWED_IDS` (comma-separated 32-character resource IDs). Newly created drafts are readable to that process during its session. This is application-level scoping, not OS isolation: do not give an untrusted Agent unrestricted shell/filesystem access under the same WSL user. The current MCP protocol bridge is a foundation, not blanket validation of every Agent's MCP client.
 
-The Resource Registry and immutable objects are stored beneath `content/ai-resources/` in the selected local instance. `tools/work_instance_backup.py` captures its SQLite snapshot, private versions and installation receipt files in external-Data-Root mode; `tools/work_backup.py create --private-instance` includes the traditional in-checkout local Skills and registry. No backup contains external Agent Global directories or remote provider secrets. Backups can contain confidential business instructions; use only company-approved encrypted backup locations. Restore into an empty root, validate SQLite, then reconcile actual Agent installation paths; no separate operator passphrase is needed. A generic source-only GitHub clone must never contain these private artifacts.
+The Resource Registry and immutable objects are stored beneath `content/ai-resources/` in the selected local instance. `tools/work_instance_backup.py` captures its SQLite snapshot, private versions and installation receipt files in external-Data-Root mode; `tools/work_backup.py create --private-instance` includes the traditional in-checkout local Skills and registry. No backup contains external Agent Global directories or remote provider secrets. Backups can contain confidential business instructions; use only encrypted backup locations. Restore into an empty root, validate SQLite, then reconcile actual Agent installation paths; no separate operator passphrase is needed. A generic source-only GitHub clone must never contain these private artifacts.
 
 **No Skills to Public GitHub:** The Common Candidate UI and API have been disabled. Skill version ZIP export remains local and does not publish anything. The Portal security gate remains disabled even when the local Hub is fully operational.
 
@@ -128,7 +128,7 @@ python3 tools/work_backup.py create --private-instance
 ```
 
 - **Portable Work archive**: generic source + Work SQLite snapshots + Work attachments and canonical files. This carries real Work data: it is **not** a public source-only bundle.
-- **Private instance archive**: the above plus real local Work-specific `AGENTS.md`, private Skills, Work extension, local metadata and historical notes. It must stay encrypted inside approved company storage and never be submitted to public GitHub.
+- **Private instance archive**: the above plus real local Work-specific `AGENTS.md`, private Skills, Work extension, local metadata and historical notes. It must stay encrypted inside private encrypted storage and never be submitted to public GitHub.
 - Neither archive includes external provider secrets. Neither operation touches the personal site.
 
 Verify and restore to a **new empty destination**:

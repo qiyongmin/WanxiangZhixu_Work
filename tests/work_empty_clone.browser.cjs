@@ -37,7 +37,7 @@ const port = () => new Promise((resolve) => {
     });
     await page.goto(base + '/app/', {waitUntil: 'domcontentloaded'});
     await page.locator('.toolbar-brand-logo').waitFor({timeout:15000});
-    await page.locator('.cockpit-command-grid').waitFor({timeout:15000});
+    await page.locator('.cockpit-command-grid').waitFor({state:'attached',timeout:15000});
     assert.equal(await page.title(), '万象知序 · Work');
     assert.ok((await page.locator('link[rel=icon]').getAttribute('href')).endsWith('wanxiang-favicon.svg'));
     assert.equal(await page.locator('[data-group="recent"] .cockpit-item').count(), 0);

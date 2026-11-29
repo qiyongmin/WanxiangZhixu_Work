@@ -1,6 +1,6 @@
 # 万象知序 · Work：Windows + WSL2 安装与使用指南
 
-> **给第一次部署的同事**：不需要了解现有用户的数据和工程历史。框架已采用 MIT License；待正式发布到 GitHub 后，可 Clone 纯框架源码，并在自己的电脑创建**完全空白、独立**的工作空间。所有 Skills/Prompts/MCP/Agents 资料均留在本地。本指南不涉及部署公司服务器、多人共享或对外开放网络访问。
+> **首次安装**：从 GitHub Clone MIT 开源源码，在自己的电脑创建完全空白、独立的工作空间。所有 Skills/Prompts/MCP/Agents 资料均留在本地。本指南仅适用于本地单用户模式。
 
 返回：[README / 项目总览](README.md) · [当前架构](ARCHITECTURE.md) · [运维与备份](OPERATIONS.md)
 
@@ -13,7 +13,7 @@
 | 方案 | 状态 | 说明 |
 |---|---|---|
 | Windows 11 + WSL2 | 推荐 | 当前 Linux/WSL 开发及验证路径 |
-| 支持 WSL2 的 Windows 10 | 可行 | 受系统版本及公司 IT 策略限制 |
+| 支持 WSL2 的 Windows 10 | 可行 | 取决于系统版本及虚拟化支持 |
 | Ubuntu Linux 本机 | 可行 | 通用网页、文件与任务功能；无法使用 WSL 专属的 Windows Explorer 桥接 |
 | Windows 原生 Python | 暂不支持完整交付 | 现有 `start.bat` 不是全平台验收证明，`stop.bat`、文件夹打开、Office 转换尚有兼容问题 |
 
@@ -50,7 +50,7 @@ wsl --install -d Ubuntu-24.04
 wsl --list --verbose
 ```
 
-Ubuntu 的 **VERSION** 应为 `2`。如果公司政策禁止启用虚拟化、WSL 或 Microsoft Store，需先由 IT 部门批准安装。不要自行绕过设备安全策略。
+Ubuntu 的 **VERSION** 应为 `2`。安装需要系统支持虚拟化及相应权限。
 
 ## 四、在 Ubuntu/WSL 安装后台和预览依赖
 
@@ -63,7 +63,7 @@ python3 --version
 git --version
 ```
 
-安装 Node.js **22.x**。建议使用公司 IT 批准的安装源或版本管理器。假如已经安装并获批准使用 `nvm`：
+安装 Node.js **22.x**。建议使用官方安装源或版本管理器。如果已经安装 `nvm`：
 
 ```bash
 nvm install 22
@@ -82,7 +82,7 @@ command -v libreoffice
 libreoffice --version
 ```
 
-看到 `/usr/bin/libreoffice` 及版本号即可。此时 DOCX、XLSX、PPTX 等文件可由服务器通过 LibreOffice `--headless` 转换为临时 PDF 预览，不覆盖原文件。公司设备应使用批准的软件包仓库。
+看到 `/usr/bin/libreoffice` 及版本号即可。此时 DOCX、XLSX、PPTX 等文件可由服务器通过 LibreOffice `--headless` 转换为临时 PDF 预览，不覆盖原文件。
 
 ## 五、从 GitHub 克隆 KB_Work
 
@@ -92,15 +92,15 @@ libreoffice --version
 mkdir -p ~/workspace
 cd ~/workspace
 
-git clone <OFFICIAL_APPROVED_GITHUB_REPOSITORY_URL> KB_Work
+git clone <repository-url> KB_Work
 cd KB_Work
 ```
 
-URL 为占位符，不能当作已经存在的公开仓库。请使用官方审核发布后的地址，不要镜像旧 GitLab 历史，也不要复制其他人的 `content/`、`library/`、`projects/`、`.agents/` 和 `.backups/`。这是创建自己的独立工作库，不是恢复他人的数据。
+从 GitHub 首页的 Code 按钮复制仓库地址替换占位符。不要复制其他人的 `content/`、`library/`、`projects/`、`.agents/` 和 `.backups/`。这是创建自己的独立工作库，不是恢复他人的数据。
 
 ## 六、安装 Python 和前端依赖
 
-建议为每位同事创建自己的 Python 虚拟环境，不影响电脑中的其他 Python 项目：
+建议为每位用户创建自己的 Python 虚拟环境，不影响电脑中的其他 Python 项目：
 
 ```bash
 python3 -m venv .venv
@@ -114,7 +114,7 @@ npm --prefix web ci
 npm --prefix web run build
 ```
 
-执行后生成 `app/`，这是网站最终运行的前端页面，不需要提交到 GitHub。公司内部如有 Node/npm/Python 私有镜像，请按公司的批准方案设置再安装。
+执行后生成 `app/`，这是网站最终运行的前端页面，不需要提交到 GitHub。如果无法访问默认软件源，请使用可信镜像。
 
 ## 七、创建本人全新数据空间
 
@@ -160,7 +160,7 @@ python tools/work_server_health.py 8001 --wait
 
 **http://localhost:8001/app/**
 
-不要打开 `file:///...`，也不要尝试让其他同事通过你的内网 IP 打开：当前产品是 localhost-only 单用户模式，尚未配套企业 SSO 和网络访问控制。
+不要打开 `file:///...`，也不要尝试让其他设备通过内网 IP 打开：当前产品仅支持 localhost 单用户模式，尚无远程认证与访问控制。
 
 停止和重新启动：
 
@@ -191,7 +191,7 @@ python tools/work_server_health.py 8001 --wait
 
 **Q：我能直接在 Windows 上双击 `start.bat` 运行吗？**
 
-可能可以在本地 Windows NTFS 目录启动一个 Python Server，但**当前并未验收为完整 Windows 原生版本**：安全停止逻辑依赖 Linux `/proc`，本机打开资料目录依赖 WSL，Office PDF 转换也尚未完整测试 Windows 程序路径。因此给其他同事部署时请使用本指南的 WSL2 方案，暂不要把 `start.bat` 作为标准部署入口。
+可能可以在本地 Windows NTFS 目录启动一个 Python Server，但**当前并未验收为完整 Windows 原生版本**：安全停止逻辑依赖 Linux `/proc`，本机打开资料目录依赖 WSL，Office PDF 转换也尚未完整测试 Windows 程序路径。因此首次安装时请使用本指南的 WSL2 方案，暂不要把 `start.bat` 作为标准部署入口。
 
 **Q：Office Preview 显示 LibreOffice not installed？**
 
@@ -202,7 +202,7 @@ command -v libreoffice
 libreoffice --version
 ```
 
-安装后可以重新启动 KB_Work；若公司使用自定义软件目录，请 IT 确保 `libreoffice` 或 `soffice` 在该服务器进程的 PATH。
+安装后可以重新启动 KB_Work；如果使用自定义软件目录，请确保 `libreoffice` 或 `soffice` 在该服务器进程的 PATH。
 
 **Q：Excel Sheet Browser 提示缺失？**
 
@@ -219,13 +219,13 @@ python -m pip install openpyxl
 
 确认 `npm --prefix web run build` 成功、`/app/` URL 正确，执行 `./start.sh 8001 --no-browser` 后刷新浏览器；如果端口被其他服务占用，不要强制结束不认识的进程。
 
-**Q：能否直接共享给公司同事、用手机访问我电脑上的网站？**
+**Q：能否共享给其他人、用手机访问我电脑上的网站？**
 
-目前不能把 localhost-only 的开发版本当企业服务公开。GitHub Public 只共享已审核的 MIT 源码，不含本地业务资料；网站远程共享另需实现可靠的身份认证、权限控制、安全网络边界、备份和审计机制。
+目前不能将 localhost-only 服务直接公开。GitHub Public 只共享已审核的 MIT 源码，不含本地业务资料；网站远程共享另需实现可靠的身份认证、权限控制、安全网络边界、备份和审计机制。
 
 **Q：如何备份自己的资料？**
 
-查看 [OPERATIONS.md](OPERATIONS.md)。备份是人工显式操作，不能把上传到 GitHub 的公开源码当作数据库备份。真正的业务库及附件必须保存在符合公司要求的存储和备份位置。
+查看 [OPERATIONS.md](OPERATIONS.md)。备份是人工显式操作，不能把上传到 GitHub 的公开源码当作数据库备份。真正的业务库及附件必须保存在安全的加密存储和备份位置。
 
 ## 十一、相关文档
 

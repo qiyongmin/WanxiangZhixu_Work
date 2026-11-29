@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "dataset": "synthetic-demo-v2",
+  "assets": [
+    {
+      "file": "hero.svg",
+      "scene": "hero",
+      "source": "isolated-browser-capture",
+      "width": 1760,
+      "height": 1140,
+      "sha256": "28ed17a20a7cf5d73cd480ecf20e6d4815ad5abb2fee3f3dff6d45e3e0afc98a",
+      "pixelSha256": "b096dd5591f5582fc4c0a4596cb9ff6a4023b5636084a968bcba870ec5c8c88e",
+      "metadataSanitized": true,
+      "reviewStatus": "reviewed"
+    },
+    {
+      "file": "cockpit.svg",
+      "scene": "cockpit",
+      "source": "isolated-browser-capture",
+      "width": 1600,
+      "height": 1000,
+      "sha256": "f49ad5dee71936d4df8f61361c9b430bc01109a3930a5641d21c20557a3f04f3",
+      "pixelSha256": "87f75b60b7ad639f5285a998604d6f1fa9005edb629d9d142d50b95470f12c75",
+      "metadataSanitized": true,
+      "reviewStatus": "reviewed"
+    },
+    {
+      "file": "kanban.svg",
+      "scene": "kanban",
+      "source": "isolated-browser-capture",
+      "width": 1600,
+      "height": 1000,
+      "sha256": "5be7fa8b9503c3e6153c7399d2f4989c553be05cedbdce614f66244c31cf84fc",
+      "pixelSha256": "d4581808cd0ee9a2910faffe07b33031a7d1bd65ced9e22b364159e3decfd1ac",
+      "metadataSanitized": true,
+      "reviewStatus": "reviewed"
+    },
+    {
+      "file": "tasks.svg",
+      "scene": "tasks",
+      "source": "isolated-browser-capture",
+      "width": 1600,
+      "height": 1000,
+      "sha256": "5a08d823ef2a7b6514039493e284d5aa193fd80e8837811940de3696f7ab6bfd",
+      "pixelSha256": "107f0b021000caa2a18b97da009fdd8dbd1e4220da7adc89e61a1c8b262808b8",
+      "metadataSanitized": true,
+      "reviewStatus": "reviewed"
+    },
+    {
+      "file": "project.svg",
+      "scene": "project",
+      "source": "isolated-browser-capture",
+      "width": 1600,
+      "height": 1000,
+      "sha256": "6699d38b9f7adf09f8f3b96ae13afbb6be19beb51ce51f62b362fe3b8c3ecc50",
+      "pixelSha256": "cec6cf64100e666e9f8edfa63dd20870c2b089fd93a4f38fbbe359d745572d37",
+      "metadataSanitized": true,
+      "reviewStatus": "reviewed"
+    },
+    {
+      "file": "notebook.svg",
+      "scene": "notebook",
+      "source": "isolated-browser-capture",
+      "width": 1600,
+      "height": 1000,
+      "sha256": "aee596e05f4f9dd9aa3bd1f369bda5fec75e6b2d297969126fae980a90c8bfe2",
+      "pixelSha256": "065d46b80887152dbdfb0ddb40b75f8dda7b0856faee6056622aa2a869c02464",
+      "metadataSanitized": true,
+      "reviewStatus": "reviewed"
+    },
+    {
+      "file": "timeline.svg",
+      "scene": "timeline",
+      "source": "isolated-browser-capture",
+      "width": 1600,
+      "height": 1000,
+      "sha256": "5dcdbb3376da63c171599fa68044ec2ca45dc1ac93ce0a5168eb4d1804e39227",
+      "pixelSha256": "772f0174ae5e92b4063dbd0d8580ce62b3c310e4162638c6d3c8f6f5760ae9b1",
+      "metadataSanitized": true,
+      "reviewStatus": "reviewed"
+    },
+    {
+      "file": "materials.svg",
+      "scene": "materials",
+      "source": "isolated-browser-capture",
+      "width": 1600,
+      "height": 1000,
+      "sha256": "9fa13441fb8e3eb2780be848f02b4264cf4c317287edb3c9f1676e7d98ccbb1a",
+      "pixelSha256": "ee1733823d1a8f7121379b7a8757d80f7769dae07a105681a6e90f7c3e7f12d4",
+      "metadataSanitized": true,
+      "reviewStatus": "reviewed"
+    },
+    {
+      "file": "ai-resources.svg",
+      "scene": "ai-resources",
+      "source": "isolated-browser-capture",
+      "width": 1600,
+      "height": 1000,
+      "sha256": "c27bbbfc632fc6fe79ce9dc7223073e027deb1f1cae4ad3d0591d0b909579558",
+      "pixelSha256": "49b003f026cb4c6ee68126ee0ae79b9c9b8052748a45ab19fc5f99b339e8daf9",
+      "metadataSanitized": true,
+      "reviewStatus": "reviewed"
+    },
+    {
+      "file": "dark-mode.svg",
+      "scene": "dark-mode",
+      "source": "isolated-browser-capture",
+      "width": 1600,
+      "height": 1000,
+      "sha256": "794ed18ec856ca89d3f13d2a3262b91b8a76fcde833d635008e9327b23af4d5e",
+      "pixelSha256": "356fd6fc8151297c07c960332a314af838b415b03e83331a60105a5d62cd5686",
+      "metadataSanitized": true,
+      "reviewStatus": "reviewed"
+    },
+    {
+      "file": "responsive.svg",
+      "scene": "responsive",
+      "source": "isolated-browser-capture",
+      "width": 1760,
+      "height": 900,
+      "sha256": "764071fefb87843074bc402e6fb6f45afa239659701052e936699fce9d5bb005",
+      "pixelSha256": "a51a7ca23fa93dd04445463515dd7d80697555733fc6f04eae1bfff7845029f9",
+      "metadataSanitized": true,
+      "reviewStatus": "reviewed"
+    }
+  ]
+}

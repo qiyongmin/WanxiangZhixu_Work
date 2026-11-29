@@ -66,7 +66,7 @@ def install_demo(root: Path) -> dict:
         if con.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
             raise DemoRefused('Work database integrity check failed')
     # These static IDs are ONLY for synthetic demo records, not imported from
-    # the user, company, network, local files or any other project.
+    # any real workspace, network, local files or other project.
     records = [
         ('demo-orion', 'initiative', None, 'Orion · Fictional Project', 'Planned', {}),
         ('demo-orion-review', 'workstream', 'demo-orion', 'Concept Review', 'In Progress', {}),
@@ -93,7 +93,7 @@ def install_demo(root: Path) -> dict:
     page = notebook.page_action({
         'action': 'notebook-page-create', 'id': 'demo-orion',
         'title': 'Welcome to Orion (fictional demo)',
-        'html': '<p>This entire project is fictional and contains no company information.</p>',
+        'html': '<p>This entire project is fictional and contains no real personal information.</p>',
     }, path=db)['page']
     import work_notebook_v36 as unified
     if unified.status(db)['ready']:
@@ -124,11 +124,21 @@ def main(argv=None) -> int:
                         help='Explicit standalone Work checkout to initialize with sample data')
     parser.add_argument('--confirm-synthetic-demo', action='store_true',
                         help='Required explicit opt-in; never run automatically')
+    parser.add_argument('--profile', choices=('basic', 'showcase'), default='basic')
+    parser.add_argument('--output', type=Path, help='New, separate showcase directory')
     args = parser.parse_args(argv)
     if not args.confirm_synthetic_demo:
         parser.error('Synthetic demo is disabled unless --confirm-synthetic-demo is passed')
     try:
-        result = install_demo(args.root)
+        if args.profile == 'showcase':
+            if args.output is None:
+                parser.error('Showcase requires --output NEW_DIRECTORY')
+            from work_demo_showcase import create_showcase
+            result = create_showcase(args.output)
+        else:
+            if args.output is not None:
+                parser.error('--output is for the showcase profile only')
+            result = install_demo(args.root)
     except (DemoRefused, sqlite3.Error, ValueError, OSError) as error:
         print(f'Demo refused: {error}', file=sys.stderr)
         return 2

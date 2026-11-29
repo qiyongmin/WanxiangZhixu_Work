@@ -1,12 +1,11 @@
 # KB_Work minimum Work-only source distribution.
-# Everything not explicitly allowed is local-only (including live company data).
+# Everything not explicitly allowed is local-only (including live personal data).
 # Git-tracked paths must be untracked using "git rm --cached" on a reviewed list.
-# This allowlist does not grant publication or company information-sharing approval.
+# This allowlist does not authorize publication.
 
 /*
 !/.gitignore
-# GitHub Actions is the only published CI configuration; the old GitLab
-# pipeline stays local in this working checkout and outside the public snapshot.
+# GitHub Actions is the only published CI configuration.
 !/.github/
 /.github/*
 !/.github/workflows/
@@ -14,6 +13,40 @@
 !/.github/workflows/ci.yml
 !/WORKSPACE_KIND
 !/README.md
+!/README.zh-CN.md
+!/docs/
+/docs/*
+!/docs/GETTING_STARTED.md
+!/docs/USER_GUIDE.md
+!/docs/assets/
+/docs/assets/*
+!/docs/assets/connected-workspace.svg
+!/docs/GALLERY.md
+!/docs/screenshots/
+/docs/screenshots/*
+!/docs/screenshots/manifest.json
+!/docs/screenshots/hero.webp
+!/docs/screenshots/hero.svg
+!/docs/screenshots/cockpit.webp
+!/docs/screenshots/cockpit.svg
+!/docs/screenshots/kanban.webp
+!/docs/screenshots/kanban.svg
+!/docs/screenshots/tasks.webp
+!/docs/screenshots/tasks.svg
+!/docs/screenshots/project.webp
+!/docs/screenshots/project.svg
+!/docs/screenshots/notebook.webp
+!/docs/screenshots/notebook.svg
+!/docs/screenshots/timeline.webp
+!/docs/screenshots/timeline.svg
+!/docs/screenshots/materials.webp
+!/docs/screenshots/materials.svg
+!/docs/screenshots/ai-resources.webp
+!/docs/screenshots/ai-resources.svg
+!/docs/screenshots/dark-mode.webp
+!/docs/screenshots/dark-mode.svg
+!/docs/screenshots/responsive.webp
+!/docs/screenshots/responsive.svg
 !/DEPLOYMENT_WINDOWS_WSL_ZH.md
 !/ARCHITECTURE.md
 !/OPERATIONS.md
@@ -93,6 +126,10 @@
 !/tools/stop_server.py
 !/tools/work_backup.py
 !/tools/work_demo.py
+!/tools/work_demo_showcase.py
+!/tools/work_screenshot.py
+!/tools/work_screenshot_assets.py
+!/tools/work_screenshot_browser.cjs
 !/tools/work_doctor.py
 !/tools/work_file_open.py
 !/tools/work_housekeeping.py
@@ -168,6 +205,8 @@
 !/tests/test_work_activity_journal.py
 !/tests/test_work_ui_design_system.py
 !/tests/test_work_demo.py
+!/tests/test_work_demo_showcase.py
+!/tests/test_work_screenshot_assets.py
 !/tests/test_work_notebook_v34.py
 !/tests/test_work_notebook_v35.py
 !/tests/test_work_notebook_v36.py
