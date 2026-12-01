@@ -30,6 +30,7 @@ import work_notebook_v34 as notebook_v34
 import work_notebook_v35 as notebook_v35
 import work_notebook_v36 as notebook_v36
 import work_materials_v40 as materials_v40
+import work_material_families as families
 import work_resource_packages as resource_packages
 import work_notebook_purge as notebook_purge
 import work_migrate
@@ -40,7 +41,7 @@ UNKNOWN_ENDPOINT = "Unknown Work API endpoint"
 BACKUP_TIMEOUT = 120
 LARGE_BODY_LIMIT = 12 * 1024 * 1024
 LARGE_ACTIONS = frozenset({"summary-set", "notes-save", "notebook-page-save", "notebook-page-create", "notebook-quick-capture", "notebook-v35-document-save", "notebook-v36-event-save", "materials-v40-draft-save", "materials-v40-package-save", "materials-v40-rebase"})   # media-upload keeps its legacy limit
-GET_VIEWS = ("schema", "sections", "tree", "node", "children", "activity", "notes", "materials", "materials-v3",
+GET_VIEWS = ("materials-v5","material-family-list","material-family-resolve","schema", "sections", "tree", "node", "children", "activity", "notes", "materials", "materials-v3",
              "tasks", "cockpit", "reminders", "search", "tags", "tag-nodes",
              "summary-history", "file-refs", "agent-writes", "change-proposals", "integrity", "removed",
              "notebook-status", "notebook-sections", "notebook-pages", "notebook-page",
@@ -49,7 +50,7 @@ GET_VIEWS = ("schema", "sections", "tree", "node", "children", "activity", "note
              "notebook-v35-search", "notebook-v35-email-preview", "notebook-v35-page-options",
              "notebook-v35-staged", "notebook-v35-history", "notebook-delete-preview",
              "notebook-v36-status", "notebook-v36-event", "notebook-v36-events", "notebook-v36-reference-tree", "notebook-v36-draft", "notebook-v36-event-history", "materials-v40-status", "materials-v40-list", "materials-v40-detail", "materials-v40-search", "materials-v40-package", "materials-v40-note-options")
-POST_ACTIONS = ("migrate", "backup-create", "node-create", "node-update", "node-move", "node-reorder",
+POST_ACTIONS = ("material-family-change","migrate", "backup-create", "node-create", "node-update", "node-move", "node-reorder",
                 "node-lifecycle", "summary-set", "reminder-handle", "link-add", "link-remove",
                 "notes-save", "summary-rollback", "material-add", "material-remove", "material-meta",
                 "agent-confirm", "agent-undo", "proposal-approve", "proposal-reject",
@@ -235,6 +236,7 @@ def _view_materials(params, ctx, db):
 
 def _view_materials_v3(params, ctx, db):
     return nodes.materials_v3_view(_required(params, "id"), path=db,
+        family_paging=params.get("view")=="materials-v5",preview=params.get("preview"),
         q=params.get("q") or "", limit=params.get("limit") or 100,
         offset=params.get("offset") or 0, format_filter=params.get("format") or "",
         source=params.get("source") or "", purpose=params.get("purpose") or "",
@@ -299,7 +301,10 @@ def _view_integrity(params, ctx, db):
                                 backup_dir=ctx.get("backup_dir"), now=params.get("now") or None)
 
 
-_VIEWS = {"materials-v40-status":lambda params,ctx,db: materials_v40.status(db),
+_VIEWS = {"materials-v5":_view_materials_v3,
+          "material-family-list":lambda params,ctx,db: families.listing(params,db),
+          "material-family-resolve":lambda params,ctx,db: families.resolve(params,db),
+          "materials-v40-status":lambda params,ctx,db: materials_v40.status(db),
           "materials-v40-list":lambda params,ctx,db: materials_v40.listing(params,db),
           "materials-v40-detail":lambda params,ctx,db: materials_v40.detail(params,db),
           "materials-v40-search":lambda params,ctx,db: materials_v40.search(params,db),
@@ -422,7 +427,8 @@ def _notebook_page_action(body,ctx,db):
     return result
 
 
-_ACTIONS = {"materials-v40-register":_node_action(materials_v40.register),
+_ACTIONS = {"material-family-change":_node_action(families.change),
+            "materials-v40-register":_node_action(materials_v40.register),
             "materials-v40-draft-save":_node_action(materials_v40.save_draft),
             "materials-v40-publish":_node_action(materials_v40.publish),
             "materials-v40-metadata":_node_action(materials_v40.metadata),

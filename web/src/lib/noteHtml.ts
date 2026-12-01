@@ -68,6 +68,23 @@ export function uploadNoteImage(nodeId: string, file: File): Promise<NoteImageRe
   return postBinary<NoteImageResult>(`/api/work-hub/note-image?taskId=${encodeURIComponent(nodeId)}`, file, file.type);
 }
 
+/** Convert only recognized Outlook mailbox UI routes to a message-read deep link.
+ * The persisted href remains untouched; existing deep links and other sites pass through.
+ * This is a best-effort OWA compatibility route, not a Graph-generated webLink. */
+export function noteLinkDestination(href: string): string {
+  try {
+    const url = new URL(href);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash ||
+        !['outlook.cloud.microsoft','outlook.office.com','outlook.office365.com'].includes(url.hostname)) return href;
+    const match = /^\/mail\/(?:inbox|sentitems|drafts|deleteditems|archive|junkemail)\/id\/([^/]+)\/?$/i.exec(url.pathname);
+    if (!match) return href;
+    const id = decodeURIComponent(match[1]!);
+    if (!/^[A-Za-z0-9+/_=-]{10,2048}$/.test(id)) return href;
+    const encoded = encodeURIComponent(id);
+    return url.origin+'/mail/deeplink/read/'+encoded+'?ItemID='+encoded+'&exvsurl=1&viewmodel=ReadMessageItem';
+  } catch { return href; }
+}
+
 /** Explicit activation for links inside contenteditable, where native clicks
  * otherwise only move the caret. Preserve the same safe URI boundary as Notes. */
 export function activateNoteLink(target: EventTarget|null): boolean {
@@ -80,7 +97,7 @@ export function activateNoteLink(target: EventTarget|null): boolean {
     try{
       const url=new URL(href);
       if(url.protocol==='mailto:'||(['http:','https:'].includes(url.protocol)&&url.hostname)){
-        window.open(href,'_blank','noopener,noreferrer');
+        window.open(noteLinkDestination(href),'_blank','noopener,noreferrer');
       }
     }catch{/* Do not navigate invalid URLs. */}
   }

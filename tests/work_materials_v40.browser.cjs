@@ -31,15 +31,27 @@ const wait=async(fn,label)=>{
     const page=await ctx.newPage(),errors=[],writes=[];
     page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.method()!=='GET')writes.push(r.method());});
     await page.goto(route);
-    await page.getByRole('button',{name:'Workspace',exact:true}).waitFor();
-    await page.getByRole('button',{name:'Workspace',exact:true}).click();
+    await page.locator('.materials-library-compact').waitFor();
+    assert.equal(await page.locator('.materials-v40-nav').count(),0,'No redundant view tabs in Library');
+    const gallery=page.locator('.material-gallery').first();
+    await gallery.waitFor();
+    const sizes=[];
+    for(const name of ['大画廊','中画廊','小画廊']){
+      await page.getByRole('button',{name,exact:true}).click();
+      sizes.push(await gallery.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length));
+    }
+    assert.ok(sizes[0]<=sizes[1]&&sizes[1]<=sizes[2],'Smaller gallery must show at least as many columns');
+    await page.reload();
+    await page.locator('.materials-library-compact[data-gallery-size=small]').waitFor();
+    await page.locator('summary[aria-label="管理"]').click();
+    await page.getByRole('button',{name:'HTML Resource Studio',exact:true}).click();
     await page.getByRole('complementary',{name:'Resource Explorer'}).waitFor();
     await page.locator('.materials-v40-candidate,.materials-v40-resource').first().waitFor();
     await page.getByRole('searchbox',{name:'Search Resources'}).fill('nonexistent-synthetic-filter');
     await page.getByText('No matching HTML materials.',{exact:false}).waitFor();
     await page.getByRole('searchbox',{name:'Search Resources'}).fill('');
-    await page.getByRole('button',{name:'Library',exact:true}).click();
-    await page.getByRole('button',{name:'Workspace',exact:true}).waitFor();
+    await page.getByRole('button',{name:'← Library',exact:true}).click();
+    await page.locator('.materials-library-compact').waitFor();
     const size=await page.evaluate(()=>({w:document.documentElement.clientWidth,s:document.documentElement.scrollWidth}));
     assert.ok(size.s<=size.w+8,'Page overflow '+width+': '+JSON.stringify(size));
     assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
@@ -62,6 +74,7 @@ const wait=async(fn,label)=>{
   await page.getByText('Draft saved locally. Original unchanged.',{exact:true}).waitFor({timeout:18000});
   let detail=await api(ctx,'materials-v40-detail',{id:target.id,resource:rid});
   assert.match(detail.source,/Original/);assert.match(detail.draft.source,/Browser QA Published/);
+  await page.locator('.materials-v40-canvas details.material-tools>summary').click();
   await page.getByRole('button',{name:'Copy pinned link',exact:true}).click();
   await page.getByText('Pinned link copied. Exact revision retained.',{exact:true}).waitFor();
   const oldLink=await page.evaluate(()=>navigator.clipboard.readText());assert.match(oldLink,/revision=1$/);
@@ -70,6 +83,8 @@ const wait=async(fn,label)=>{
   await page.getByText('Published Revision 2',{exact:true}).waitFor();
   await page.getByRole('button',{name:'AI View',exact:true}).click();
   await page.getByText(/Knowledge content/).waitFor();
+  const resourceMenu=page.locator('.materials-v40-canvas details.material-tools');
+  if(await resourceMenu.getAttribute('open')===null)await resourceMenu.locator('summary').click();
   await page.getByRole('button',{name:'Quick Access +',exact:true}).click();
   await page.getByText('Added to L1 Quick Access.',{exact:true}).waitFor();
   const n=await api(ctx,'node',{id:target.id});assert.ok(n.resourceLinks.some(s=>s.target.includes(rid)));

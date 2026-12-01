@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections import Counter
 import contextlib
 import hashlib
+import html
+import datetime as dt
 import json
 import sqlite3
 import uuid
@@ -59,6 +61,9 @@ def _details(con,e):
     data['linkedPages']=[dict(r) for r in con.execute('SELECT p.id,p.title,p.owner_id,p.section_id,p.revision,coalesce(p.archived_at,s.archived_at) AS archivedAt FROM work_note_event_pages l JOIN work_note_pages p ON p.id=l.page_id JOIN work_note_sections s ON s.id=p.section_id WHERE l.event_id=? AND p.id!=?',(e['id'],p['id']))]
     data['archivedAt']=e['archived_at']
     data['legacySummary']=d['legacy_summary']
+    status_change=_status_metadata(con,e['id'])
+    if status_change:
+        data['tags']=['tasks'];data['statusChange']=status_change
     return data
 
 def _snapshot(con,eid):
@@ -157,23 +162,82 @@ def event_view(params,path=None):
         e=_event_any(con,eid);nb._same_root(con,owner,e['owner_id'])
         return _details(con,e)
 
+def _status_metadata(con,eid):
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE name='work_note_status_events'").fetchone():return None
+    r=con.execute("SELECT node_id,node_revision,old_status,new_status,occurred_at FROM work_note_status_events WHERE event_id=?",(eid,)).fetchone()
+    return dict(r) if r else None
+
+def record_status_event(con,old,after,now,actor=None,source=None):
+    """One real Journal Event per successful task/workstream Revision, in the same transaction."""
+    if not ready(con) or old is None or old["status"]==after["status"] or after["kind"] not in ("task","action","workstream","campaign"):
+        return
+    owner=after["id"]
+    try:nb._node(con,owner)
+    except nodes.NodeError:return
+    con.execute("""CREATE TABLE IF NOT EXISTS work_note_status_events(
+        node_id TEXT NOT NULL,node_revision INTEGER NOT NULL,event_id TEXT NOT NULL UNIQUE,
+        old_status TEXT NOT NULL,new_status TEXT NOT NULL,occurred_at TEXT NOT NULL,
+        PRIMARY KEY(node_id,node_revision))""")
+    if con.execute("SELECT 1 FROM work_note_status_events WHERE node_id=? AND node_revision=?",(owner,after["revision"])).fetchone():return
+    stamp=dt.datetime.fromisoformat(now.replace("Z","+00:00")).astimezone(dt.timezone.utc)
+    # Use the Work host's IANA zone for the calendar day, keep original UTC
+    # seconds in status metadata. Fall back to UTC for ambiguous DST minutes.
+    import os
+    from pathlib import Path
+    from zoneinfo import ZoneInfo
+    zone=os.environ.get("TZ") or "UTC"
+    if not os.environ.get("TZ"):
+        try:zone=str(Path("/etc/localtime").resolve()).split("/zoneinfo/",1)[1]
+        except (IndexError,OSError):pass
+    try:
+        local=stamp.astimezone(ZoneInfo(zone))
+        nb._event_stamp(local.date().isoformat(),local.strftime("%H:%M"),zone)
+    except (ValueError,KeyError,OSError):
+        zone="UTC";local=stamp
+    day=local.date().isoformat()
+    suffix=" · "+old["status"]+" → "+after["status"]
+    title="Status · "+after["title"][:200-len("Status · ")-len(suffix)]+suffix
+    body="<p><strong>"+html.escape(after["title"])+"</strong></p><p>"+html.escape(old["status"])+" → <strong>"+html.escape(after["status"])+"</strong></p><p>Automatically recorded from Work item Revision "+str(after["revision"])+".</p><p><a href=\"/app/n/"+html.escape(owner,quote=True)+"/overview\">Open work item</a></p>"
+    sec=nb._find_or_create(con,owner,"journal","Journal")
+    page=nb._make_page(con,owner,sec["id"],title,body)
+    eid=_new_event(con,owner,title,day,"journal",local.strftime("%H:%M"),zone)
+    con.execute("INSERT INTO work_note_status_events VALUES(?,?,?,?,?,?)",(owner,after["revision"],eid,old["status"],after["status"],now))
+    if after["kind"] in ("task","action"):
+        con.execute("INSERT OR IGNORE INTO work_note_event_tasks VALUES(?,?)",(eid,owner))
+    v34.ensure_page_date(con,page["id"],day)
+    nb._event_revision(con,_event_any(con,eid))
+    _body(con,eid,page["id"])
+
 def timeline(params,path=None):
     with nodes._reader(path) as con:
-        _require(con);_,root=nb._node(con,params.get('id'))
+        _require(con);owner=params.get('id');_,root=nb._node(con,owner)
         index=nodes._Index(con); entries=[]
+        scope=params.get('scope') or 'legacy'
+        depth=len(index.chain(owner))
+        if scope not in ('legacy','current','workstreams','descendants') or (scope=='workstreams' and depth!=1) or (scope=='descendants' and depth>2):
+            nb._err('Unsupported Timeline scope for this level','notebook_timeline_scope')
+        # Unscoped legacy callers keep their historical whole-root behavior.
+        # Explicit UI scopes are applied before counts, pagination and filters.
         archived=str(params.get('archived','')) in ('1','true')
         for e in con.execute(f'SELECT e.*,d.page_id FROM work_note_events e JOIN {TABLE} d ON d.event_id=e.id'):
             try: _,r=nb._node(con,e['owner_id'])
             except nodes.NodeError: continue
             if r!=root or bool(e['archived_at'])!=archived: continue
+            event_owner=e['owner_id']; chain=index.chain(event_owner)
+            if scope=='current' and event_owner!=owner: continue
+            if scope=='workstreams' and not (event_owner==owner or (len(chain)==2 and chain[0]==owner and index.rows[event_owner]['kind'] in ('workstream','campaign'))): continue
+            if scope=='descendants' and owner not in chain: continue
             if params.get('source') and params['source']!=e['owner_id']: continue
             if params.get('kind') and params['kind']!=e['kind']: continue
             if params.get('from') and e['event_date']<params['from']: continue
             if params.get('to') and e['event_date']>params['to']: continue
-            if (params.get('q') or '').casefold() not in e['title'].casefold(): continue
+            status_change=_status_metadata(con,e['id'])
+            if params.get('tag')=='tasks' and not status_change:continue
+            if (params.get('q') or '').casefold() not in (e['title']+(' tasks' if status_change else '')).casefold(): continue
             detail=nb._event_detail(con,e)
             entries.append({'key':'event:'+e['id'],'type':'event','eventId':e['id'],'eventOwnerId':e['owner_id'],'eventRevision':e['revision'],'pageId':None,'pageOwnerId':None,'pageRevision':None,'date':e['event_date'],'eventTime':e['event_time'],'title':e['title'],'kind':e['kind'],'sourcePath':detail['sourcePath'],'linkedPageIds':[p for p in detail['pageIds'] if p!=e['page_id']],'linkedTaskIds':detail['taskIds']})
-        entries.sort(key=lambda x:(x['date'],x['eventTime'] or '',x['key']),reverse=True)
+            if status_change:entries[-1].update(tags=['tasks'],statusChange=status_change,timezone=e['timezone'])
+        entries.sort(key=lambda x:(x['date'],x['eventTime'] or '',x.get('statusChange',{}).get('occurred_at',''),x['key']),reverse=True)
         limit=nb._int(params.get('limit',40),40,100); offset=nb._int(params.get('offset',0),0,1000000)
         return {'items':entries[offset:offset+limit],'total':len(entries),'rootId':root,'limit':limit,'offset':offset}
 

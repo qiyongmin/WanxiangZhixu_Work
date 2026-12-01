@@ -173,6 +173,9 @@
 !/tools/work_material_storage.py
 !/tools/work_materials_v40.py
 !/tools/work_materials_v40_migrate.py
+!/tools/work_material_families.py
+!/tools/work_material_uploads.py
+!/tools/work_materials_v50_migrate.py
 !/tools/work_resource_packages.py
 !/tools/work_resource_preview.py
 !/tools/work_migrate.py
@@ -237,6 +240,9 @@
 !/tests/test_work_materials_v40.py
 !/tests/work_materials_v40.browser.cjs
 !/tests/test_work_materials_v40_browser.py
+!/tests/test_work_materials_v50.py
+!/tests/test_work_materials_v50_browser.py
+!/tests/work_materials_v50.browser.cjs
 !/tests/test_work_v2_nodes.py
 !/tests/test_work_v2_release_gate.py
 

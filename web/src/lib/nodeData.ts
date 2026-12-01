@@ -25,6 +25,9 @@ export function invalidateTaskData(): void {
   invalidate('tag-nodes:');
   invalidate('children:');
   invalidate('activity:');
+  invalidate('notebook-v36-');
+  invalidate('notebook-sections:');
+  invalidate('notebook-pages:');
   void refreshReminders();
 }
 

@@ -2256,7 +2256,7 @@ def material_meta(body, path=None):
         return {"node": _dto(con, saved["id"])}
 
 
-def materials_v3_view(id, path=None, *, q="", limit=100, offset=0, format_filter="", source="", purpose="", tag_filter="", sort_by="created"):  # noqa: A002
+def materials_v3_view(id, path=None, *, q="", limit=100, offset=0, format_filter="", source="", purpose="", tag_filter="", sort_by="created", family_paging=False, preview=None):  # noqa: A002
     """Complete server-filtered Materials pages without legacy 200-record truncation."""
     limit = _int_param(limit, "limit", 100, 1, 200)
     offset = _int_param(offset, "offset", 0, 0, 1000000)
@@ -2309,7 +2309,7 @@ def materials_v3_view(id, path=None, *, q="", limit=100, offset=0, format_filter
         if fid in revision_map:
             item["fileRevision"], item["fileUpdatedAt"] = revision_map[fid]
         title = str(item.get("displayName") or item.get("name") or item.get("title") or "")
-        if q and q.casefold() not in (title + " " + str(item.get("description", "")) + " " +
+        if q and q.casefold() not in (title + " " + str(item.get("name", "")) + " " + str(item.get("businessVersion", "")) + " " + str(item.get("description", "")) + " " +
                     " ".join(item["tags"]) + " " + str(item.get("sourceTitle", ""))).casefold():
             continue
         if format_filter and (title.rsplit(".", 1)[-1].casefold() if "." in title else "link") != format_filter.casefold():
@@ -2347,11 +2347,26 @@ def materials_v3_view(id, path=None, *, q="", limit=100, offset=0, format_filter
         rows.sort(key=lambda entry: (timestamp(entry), str(entry[1].get('id') or entry[1].get('fileId'))), reverse=True)
     total = len(rows)
     result = {key: [] for key, _ in groups}
-    for key, item in rows[offset:offset + limit]:
-        result[key].append(item)
+    if family_paging and __import__("os").environ.get("KBW_MATERIALS_V5_GALLERY","1")!="0":
+        from work_material_families import listing
+        families=listing({"id":id},path)["families"]
+        family_ids={member["fileId"]:f["id"] for f in families for member in f["members"]}
+        units={}
+        for key,item in rows:
+            unit=family_ids.get(item.get("fileId")) or key+":"+str(item.get("id") or item.get("fileId"))
+            units.setdefault(unit,[]).append((key,item))
+        ordered=list(units.values())
+        if preview:
+            ordered.sort(key=lambda unit:not any(item.get("fileId")==preview or item.get("id")==preview for _,item in unit))
+        for unit in ordered[offset:offset+limit]:
+            for key,item in unit:result[key].append(item)
+        result.update({"itemCount":len(ordered),"nextOffset":offset+limit,
+                       "hasMore":offset+limit<len(ordered),"familyPaging":True})
+    else:
+        for key,item in rows[offset:offset+limit]:result[key].append(item)
+        result["hasMore"]=offset+limit<total
     result.update({"lineage": data.get("lineage", []),
-                   "total": total, "offset": offset, "limit": limit,
-                   "hasMore": offset + limit < total})
+                   "total": total, "offset": offset, "limit": limit})
     return result
 
 

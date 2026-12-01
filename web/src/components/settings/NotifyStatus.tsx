@@ -5,9 +5,10 @@ import { AppLink } from '../AppLink';
 import { Icon } from '../icons';
 
 /** 常驻说明：浏览器通知未启用时只有应用内提醒，直到授权为止（Req 13.5）。 */
-export function NotifyStatus({ inline }: { inline?: boolean }) {
+export function NotifyStatus({ inline, compact }: { inline?: boolean; compact?: boolean }) {
   const state = useNotifyState();
   if (state.permission === 'granted') return null;
+  if (compact) return <AppLink to="/settings" className="btn btn-icon toolbar-notify" aria-label={L2.notifyStart} title={L2.notifyOff+' · '+L2.notifyStart}><Icon name="bell-off" size={16}/></AppLink>;
   return (
     <p className={inline ? 'notify-status notify-inline' : 'notify-status'} data-notify-state={state.permission}>
       <Icon name="bell-off" size={14} /> {L2.notifyOff} · <AppLink to="/settings">{L2.notifyStart}</AppLink>

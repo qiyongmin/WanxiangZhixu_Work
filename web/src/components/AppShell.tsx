@@ -4,6 +4,7 @@ import '../styles/focus-workspace.css';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { L } from '../lib/labels';
 import { useLayout } from '../lib/layout';
+import { useAppPath } from '../lib/router';
 import { readJson, writeJson } from '../lib/storage';
 import { nextTheme, useTheme } from '../lib/theme';
 import { STYLE_INFO, VISUAL_STYLES, useVisualStyle } from '../lib/visualStyle';
@@ -62,6 +63,7 @@ function clampPane(pane: Pane, requested: number, widths: PaneWidths, viewport: 
  */
 export function AppShell({ left, inspector, children, toolbarExtra, overlays, focus = false, fullWidthFocus = false }: Props) {
   const layout = useLayout();
+  const appPath = useAppPath();
   const [todayOpen, setTodayOpen] = useState(false);
   const [zen, setZen] = useState(false);
   const [paneWidths, setPaneWidths] = useState<PaneWidths>(() =>
@@ -77,6 +79,8 @@ export function AppShell({ left, inspector, children, toolbarExtra, overlays, fo
     return () => window.removeEventListener('resize', resize);
   }, []);
   useEffect(() => { setDrawer(null); }, [focus]);
+  // Close the compact left drawer after an actual route transition, including Cockpit.
+  useEffect(() => { setDrawer(current => current === 'left' ? null : current); }, [appPath]);
   useEffect(() => {
     if (!drawer) return undefined;
     const keydown = (event: KeyboardEvent) => {
@@ -154,7 +158,8 @@ export function AppShell({ left, inspector, children, toolbarExtra, overlays, fo
         data-right={rightOpen ? 'open' : 'closed'}
         style={paneStyle}
       >
-        <div className="toolbar">
+        <div className="toolbar toolbar-refined">
+          <div className="toolbar-leading">
           <button
             type="button"
             className="btn btn-icon btn-ghost"
@@ -171,11 +176,8 @@ export function AppShell({ left, inspector, children, toolbarExtra, overlays, fo
             <span className="toolbar-brand-divider" aria-hidden="true" />
             <span className="toolbar-brand-work">Work</span>
           </span>
-          <span className="toolbar-spacer" />
-          {toolbarExtra}
-          <button type="button" className="btn btn-ghost" aria-pressed={zen} title="Focus mode" onClick={() => { setDrawer(null); setZen(!zen); }}>{zen ? '退出专注' : '专注模式'}</button>
-          <FocusInbox />
-          {focus && !location.pathname.match(/^\/app\/?$/) && <button type="button" className="btn btn-ghost" aria-expanded={todayOpen && !zen} onClick={() => {setZen(false);setTodayOpen(!todayOpen || zen);}}>Today</button>}
+          </div>
+          <div className="toolbar-search">
           <button
             type="button"
             className="btn focus-command"
@@ -185,6 +187,12 @@ export function AppShell({ left, inspector, children, toolbarExtra, overlays, fo
           >
             <Icon name="search" /><span>Search or run a command</span><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</kbd>
           </button>
+          </div>
+          <div className="toolbar-actions">
+          {toolbarExtra}
+          <button type="button" className="btn toolbar-action" aria-pressed={zen} aria-label={zen?'退出专注':'专注模式'} title="Focus mode" onClick={() => { setDrawer(null); setZen(!zen); }}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg><span className="toolbar-action-label">{zen ? '退出专注' : '专注模式'}</span></button>
+          <FocusInbox />
+          {focus && !location.pathname.match(/^\/app\/?$/) && <button type="button" className="btn toolbar-action" title="Today" aria-label="Today" aria-expanded={todayOpen && !zen} onClick={() => {setZen(false);setTodayOpen(!todayOpen || zen);}}><Icon name="week"/><span className="toolbar-action-label">Today</span></button>}
           <IconMenu label="Appearance · 外观" icon="palette" align="end" items={[
             { key: 'theme', label: L.themeButtonHint(THEME_LABELS[theme], THEME_LABELS[nextTheme(theme)]), onSelect: () => setTheme(nextTheme(theme)) },
             ...UI_LAYOUTS.map(option => ({ key: 'layout-' + option, label: '布局 · ' + UI_LAYOUT_INFO[option].name, checked: uiLayout === option, onSelect: () => setUiLayout(option) })),
@@ -200,6 +208,7 @@ export function AppShell({ left, inspector, children, toolbarExtra, overlays, fo
           >
             <Icon name="panel-right" />
           </button> : null}
+          </div>
         </div>
 
         {compact && drawer === 'left' ? <button type="button" className="focus-drawer-backdrop" aria-label="Close navigation drawer" onClick={() => setDrawer(null)} /> : null}

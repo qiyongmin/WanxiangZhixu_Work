@@ -275,7 +275,10 @@ def _insert_revision(con, record_id, revision, actor, source, before, after, now
 _REMIND_FORMAT="%Y-%m-%dT%H:%M"
 
 def _after_status_change(con, old, after, now, actor=None, source=None):
-    """Hook after every successful save/lifecycle step: repeat a Task that just became Done."""
+    """Status history and recurrence share the original Work transaction."""
+    if old is not None and old["status"]!=after["status"] and after["kind"] in ("task","action","workstream","campaign"):
+        import work_notebook_v36
+        work_notebook_v36.record_status_event(con,old,after,now,actor,source)
     if after["status"]=="Done" and (old is None or old["status"]!="Done"):
         _create_next_instance(con,old,after,now,actor,source)
 

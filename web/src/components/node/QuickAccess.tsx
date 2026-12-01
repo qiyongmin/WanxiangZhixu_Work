@@ -216,7 +216,7 @@ export function QuickAccess({ node, inherited = false }: { node: NodeDTO; inheri
           {items.map((item) => {
             const label = item.kind === 'folder' ? `Open Explorer: ${item.title}` : `Open ${item.title} in new tab`;
             const icon = <><span className="qa-row-icon"><ShortcutIcon kind={item.kind} target={item.target}/></span>
-              <span className="qa-row-meta"><strong>{item.title}</strong><small>{shortcutTypeLabel(item)}</small>{item.kind === 'folder' && <span className="qa-row-target">{item.target}</span>}</span></>;
+              <span className="qa-row-meta"><strong>{item.title}</strong><small>{shortcutTypeLabel(item)}</small><span className="qa-row-target">{item.target}</span></span></>;
             return item.kind === 'folder'
               ? <button type="button" key={item.id} data-shortcut-id={item.id} data-shortcut-kind={item.kind}
                   className="l1-shortcut-icon" aria-label={label} title={`${item.title} · ${shortcutTypeLabel(item)} · ${item.target}`}

@@ -55,7 +55,7 @@
 .node-actions .compact-shortcuts>.l1-quick-access {position:absolute;right:0;top:calc(100% + 6px);z-index:20;width:min(34rem,calc(100vw - 2rem));max-width:calc(100vw - 2rem);margin:0;padding:12px;border:1px solid var(--quiet-line);border-radius:12px;background:var(--surface);box-shadow:0 12px 30px #0002;}
 .compact-shortcuts .l1-shortcut-dock {display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:0;}
 .compact-shortcuts .l1-icon-strip {display:flex;flex-direction:column;align-items:stretch;flex:0 1 auto;gap:6px;max-height:min(56dvh,520px);overflow-y:auto;overflow-x:hidden;}
-.node-actions .compact-shortcuts .l1-shortcut-icon,.compact-shortcuts .l1-shortcut-icon {display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;height:auto;min-width:0;min-height:52px;flex:0 0 auto;box-sizing:border-box;padding:6px 8px;text-align:start;white-space:normal;}
+.node-actions .compact-shortcuts .l1-shortcut-icon,.compact-shortcuts .l1-shortcut-icon {display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;height:auto;min-width:0;min-height:64px;flex:0 0 auto;box-sizing:border-box;padding:6px 8px;text-align:start;white-space:normal;}
 .compact-shortcuts .qa-row-icon {display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;border-radius:10px;background:var(--surface);}
 .node-actions .compact-shortcuts .l1-shortcut-icon svg,.compact-shortcuts .qa-row-icon svg {width:25px;height:25px;}
 .compact-shortcuts .qa-row-meta {display:flex;flex:1;min-width:0;flex-direction:column;gap:3px;color:var(--text);line-height:1.35;overflow-wrap:anywhere;word-break:normal;}

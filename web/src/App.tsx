@@ -2,7 +2,7 @@ import { Icon } from './components/icons';
 import { useEffect, type ReactNode } from 'react';
 import { AppShell } from './components/AppShell';
 import { isExplorerKind } from './components/node/InitiativeExplorer';
-import { TopEntries } from './components/Entries';
+import { TopEntries, AIResourceEntry } from './components/Entries';
 import { LeftTree, TreeHeader } from './components/LeftTree';
 import { MigrationGate } from './components/MigrationGate';
 import { NoticeHost } from './components/NoticeHost';
@@ -168,7 +168,7 @@ export function App() {
       focus={focusContext || settingsContext || noRightPanel}
       fullWidthFocus={focusContext || settingsContext || noRightPanel}
       left={left}
-      toolbarExtra={<><NotifyStatus /><AppLink to="/settings" className="btn btn-icon settings-entry" aria-label="Settings" title="Settings"><Icon name="settings"/></AppLink></>}
+      toolbarExtra={<><AIResourceEntry route={route} /><NotifyStatus compact /><AppLink to="/settings" className="btn btn-icon settings-entry" aria-label="Settings" title="Settings"><Icon name="settings"/></AppLink></>}
       overlays={
         <>
           <QuickAdd />

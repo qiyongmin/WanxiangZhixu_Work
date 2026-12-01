@@ -167,12 +167,12 @@ describe('Notes V3 · Notebook cutover',()=>{
   expect(server.gets.some(({view,params})=>view==='notebook-page' && params.id==='ws' &&
     params.note==='note_abcdefgh')).toBe(true);
  });
- it('Timeline from an L2 Workstream remains a full-L1 query with explicit Events',async()=>{
+ it('Timeline from an L2 Workstream defaults to the current source with explicit Events',async()=>{
   const server=mock();window.history.replaceState(null,'','/app/n/ws/notes?view=timeline');
   const c=render(<NotesTab node={owner} focused/>);await flush(15);
   expect(c.querySelector('.notebook-timeline')?.getAttribute('data-root-id')).toBe('init');
   expect(c.querySelector('.notebook-event-list')?.textContent).toContain('Decision Approved');
-  expect(server.gets.some(({view,params})=>view==='notebook-events' && params.id==='ws' && !params.source)).toBe(true);
+  expect(server.gets.some(({view,params})=>view==='notebook-events' && params.id==='ws' && params.source==='ws')).toBe(true);
  });
  it('Event editor saves a standalone Event Revision without rewriting Page or Node',async()=>{
   const server=mock();window.history.replaceState(null,'','/app/n/ws/notes?view=timeline');

@@ -64,8 +64,9 @@
 .notebook-v3 .notebook-v34-section-actions .notebook-section-menu button:hover{background:var(--bg-subtle)}
 .notebook-v34-protected{padding:var(--sp-2);color:var(--text-muted);font-size:var(--fs-compact)}
 /* Notes 3.5 · keep Section management next to Section tabs, not as a third toolbar. */
+.notebook-v3{align-content:start;grid-auto-rows:max-content}
 .notebook-v3 .notebook-section-heading{
-  display:flex;align-items:stretch;width:100%;min-width:0;
+  display:flex;align-items:stretch;width:100%;min-width:0;align-self:start;
   background:var(--bg-subtle);
 }
 .notebook-v3 .notebook-section-heading>.notebook-v34-tabs{

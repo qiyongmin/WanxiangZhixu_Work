@@ -198,7 +198,11 @@ describe('App 与 MigrationGate 集成', () => {
     await flush();
     expect(c.querySelector('.error-bar')?.textContent).toContain('Could not load the navigation tree');
     const entries = Array.from(c.querySelectorAll('.entry')).map((a) => a.textContent);
-    expect(entries).toEqual(['Cockpit', 'AI Resources']);
+    expect(entries).toEqual(['Cockpit']);
+    expect(c.querySelector('.entries-top .entry svg[data-glass-icon="cockpit"]')).not.toBeNull();
+    expect(c.querySelector('.toolbar a[href="/app/resources"] svg[data-glass-icon="ai"]')).not.toBeNull();
+    expect(c.querySelector('.toolbar a[href="/app/resources"]')?.getAttribute('aria-label')).toBe('AI Resource Hub');
+    expect(c.querySelector('.entries-top a[href="/app/resources"]')).toBeNull();
     expect(c.querySelector('.toolbar-brand')?.getAttribute('aria-label')).toBe('万象知序 - Work');
     expect(c.querySelector('.toolbar-brand')?.textContent).toContain('万象知序');
     expect(c.querySelector('.toolbar-brand')?.textContent).toContain('Work');

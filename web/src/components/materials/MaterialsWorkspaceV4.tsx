@@ -27,13 +27,13 @@ export function MaterialsWorkspaceV4({node}:{node:NodeDTO}){
   const ready=useQuery<{ready:boolean}>('materials-v40-status',s=>get('materials-v40-status',{}, {signal:s}));
   const workspace=params.get('view')==='workspace'||Boolean(params.get('resource'));
   if(!ready.data?.ready)return <MaterialsExplorerV3 node={node}/>;
+  if(!workspace)return <MaterialsExplorerV3 node={node} resourceStudioAvailable/>;
   return <section className="materials-v40">
-    <div className="materials-v40-nav" role="navigation" aria-label="Materials views">
-      <button className={'btn '+(!workspace?'btn-primary':'')} onClick={()=>navigate(nodePath(node.id,'materials'))}><Icon name="folder" size={16}/> Library</button>
-      <button className={'btn '+(workspace?'btn-primary':'')} onClick={()=>navigate(resourcePath(node.id))}><Icon name="folder" size={16}/> Workspace</button>
-      <span className="muted">Living Resources · V4</span>
+    <div className="materials-v40-nav" aria-label="HTML Resource Studio">
+      <button className="btn" onClick={()=>navigate(nodePath(node.id,'materials'))}>← Library</button>
+      <strong>HTML Resource Studio</strong>
     </div>
-    {workspace?<Workspace key={node.id} node={node} selected={params.get('resource')} revision={params.get('revision')} packageMode={params.get('package')==='1'} packageRevision={params.get('packageRevision')}/>:<MaterialsExplorerV3 node={node}/>}
+    <Workspace key={node.id} node={node} selected={params.get('resource')} revision={params.get('revision')} packageMode={params.get('package')==='1'} packageRevision={params.get('packageRevision')}/>
   </section>;
 }
 function Workspace({node,selected,revision,packageMode,packageRevision}:{node:NodeDTO;selected:string|null;revision:string|null;packageMode:boolean;packageRevision:string|null}){

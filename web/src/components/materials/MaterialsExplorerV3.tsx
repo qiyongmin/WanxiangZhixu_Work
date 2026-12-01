@@ -21,6 +21,8 @@ import { MaterialFormatIcon, materialFormatOf } from './MaterialFormatIcon';
 import { materialGroups } from './MaterialsTab';
 
 import { FileTile, MaterialLightbox } from './MaterialLightbox';
+import { DocumentFamilies, useFamilies, refreshFamilies, confirmUploadedFamily, type Family, type FamilyFile } from './DocumentFamilies';
+import { MaterialIntegrity } from './MaterialIntegrity';
 
 type PanelTab = 'preview' | 'details' | 'history' | 'links';
 type GroupList = ReturnType<typeof materialGroups>;
@@ -52,11 +54,24 @@ function seenRead(): Record<string, number> {
   catch { return {}; }
 }
 
-export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
+type GallerySize='small'|'medium'|'large';
+const gallerySizes: GallerySize[]=['small','medium','large'];
+function readGallerySize():GallerySize {try{const value=localStorage.getItem('kbw:materials:gallery-size');return gallerySizes.includes(value as GallerySize)?value as GallerySize:'medium';}catch{return 'medium';}}
+export function MaterialsExplorerV3({ node, resourceStudioAvailable=false }: { node: NodeDTO;resourceStudioAvailable?:boolean }) {
   const path = useAppPath();
-  const requestedPreview = new URLSearchParams(path.split('?')[1] ?? '').get('preview');
+  const params=new URLSearchParams(path.split('?')[1]??'');
+  const requestedPreview = params.get('preview');
+  const pinnedRevision=params.get('revision')&&/^\d+$/.test(params.get('revision')!)?Number(params.get('revision')):null;
+  const familyId=params.get('family');
+  const familyScope=params.get('scope')??'current';
+  const familyQuery=useFamilies(node.id);
+  const [familyManager,setFamilyManager]=useState(false);
+  const [integrityManager,setIntegrityManager]=useState<'integrity'|'trash'|null>(null);
+  const [expandedFamilies,setExpandedFamilies]=useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
   const [gallery,setGallery]=useState(true);
+  const [gallerySize,setGallerySize]=useState<GallerySize>(readGallerySize);
+  useEffect(()=>{try{localStorage.setItem('kbw:materials:gallery-size',gallerySize);}catch{/* optional */}},[gallerySize]);
   const [lightbox,setLightbox]=useState<{key:string;origin:HTMLElement}|null>(null);
   const [stableSearch, setStableSearch] = useState('');
   const [format, setFormat] = useState('');
@@ -68,6 +83,16 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  useEffect(()=>{
+    if(!familyId||params.get('follow')!=='latest')return;
+    const controller=new AbortController();
+    get<{latest:FamilyFile}>('material-family-resolve',{id:node.id,family:familyId,scope:familyScope},{signal:controller.signal}).then(r=>{
+      if(controller.signal.aborted)return;
+      const owner=familyScope==='l1'?r.latest.owners[0]:node.id;
+      if(owner)navigate(nodePath(owner,'materials')+'?preview='+encodeURIComponent(r.latest.fileId)+'&fileLink=1',{replace:true});
+    }).catch(e=>{if(!controller.signal.aborted)setError(describeError(e));});
+    return ()=>controller.abort();
+  },[node.id,familyId,familyScope,path]);
   // Success feedback is brief; errors are kept until the user dismisses them.
   useEffect(() => {
     if (!info) return undefined;
@@ -142,8 +167,12 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
     return () => window.clearTimeout(id);
   }, [search]);
   useEffect(() => { setExtra([]); setChecked(new Set()); setSelectedKey(null); }, [node.id, stableSearch, format, source, purposeFilter, tagFilter, sort]);
-  const criteria = `${node.id}:${node.revision}:${stableSearch}:${format}:${source}:${purposeFilter}:${tagFilter}:${sort}`;
+  const criteria = `${node.id}:${node.revision}:${stableSearch}:${format}:${source}:${purposeFilter}:${tagFilter}:${sort}:${requestedPreview??''}`;
   const query = useQuery<MaterialsView>(`materials-v3:${criteria}`, async signal => {
+    try {
+      const response=await get<MaterialsView>('materials-v5',{id:node.id,q:stableSearch,format,source,purpose:purposeFilter,tag:tagFilter,sort,limit:200,offset:0,preview:requestedPreview},{signal});
+      if(response.familyPaging)return response;
+    } catch(failure){if(!(failure instanceof ApiError&&[400,404].includes(failure.status)))throw failure;}
     try {
       const response = await get<MaterialsView>('materials-v3', {id: node.id, q: stableSearch,
         format, source, purpose: purposeFilter, tag: tagFilter, sort, limit: 200, offset: 0}, {signal});
@@ -163,10 +192,20 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
   const [orderVersion,setOrderVersion] = useState(0);
   const dragged = useRef('');
   const owners = new Map(groups.flatMap(group=>group.entries.map(entry=>[entry.key,group] as const)));
+  const familyByFile=new Map<string,Family>();
+  for(const f of familyQuery.data?.families??[])for(const member of f.members)familyByFile.set(member.fileId,f);
+  const groupFamilies=query.data?.familyPaging===true&&!batch&&!selectedKey&&!requestedPreview;
+  const entriesByFile=new Map(groups.flatMap(g=>g.entries.filter(e=>e.fileId).map(e=>[e.fileId!,e] as const)));
+  const familyVisible=new Map((familyQuery.data?.families??[]).map(f=>[f.id,f.members.flatMap(m=>entriesByFile.get(m.fileId)?[entriesByFile.get(m.fileId)!]:[])]));
+  const orderId=(entry:Entry)=>groupFamilies&&entry.fileId?(familyByFile.get(entry.fileId)?.id??entry.key):entry.key;
+  const displayGroups=groups.map(g=>({...g,entries:g.entries.filter(e=>{
+    const f=e.fileId?familyByFile.get(e.fileId):undefined;
+    return !groupFamilies||!f||familyVisible.get(f.id)?.[0]?.key===e.key;
+  })}));
   const orderKey = 'kbw:materials:order:'+node.id+':'+grouping+':'+sort;
   const sections = useMemo(()=>{
     const buckets = new Map<string,GroupList[number]>();
-    for (const owner of groups) {
+    for (const owner of displayGroups) {
       if (grouping==='level') { buckets.set(owner.key,{...owner,entries:[...owner.entries]}); continue; }
       for (const entry of owner.entries) {
         const stamp=entry.fileUpdatedAt;
@@ -185,13 +224,13 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
       try {
         const keys:string[]=JSON.parse(localStorage.getItem(orderKey+':'+section.key) || '[]');
         const rank=new Map(keys.map((key,i)=>[key,i]));
-        section.entries.sort((a,b)=>(rank.get(a.key)??Infinity)-(rank.get(b.key)??Infinity));
+        section.entries.sort((a,b)=>(rank.get(orderId(a))??Infinity)-(rank.get(orderId(b))??Infinity));
       } catch { /* Storage is optional. */ }
     }
     return sections;
-  },[groups,grouping,orderKey,orderVersion]);
+  },[groups,grouping,orderKey,orderVersion,familyQuery.data,groupFamilies]);
   function reorder(section:GroupList[number],from:string,to:string){
-    const keys=section.entries.map(entry=>entry.key);
+    const keys=section.entries.map(orderId);
     if(from===to || !keys.includes(from) || !keys.includes(to)) return;
     const dest=keys.indexOf(to);
     keys.splice(keys.indexOf(from),1);
@@ -223,11 +262,16 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
     if (collapsed[group.key] !== undefined) return !collapsed[group.key];
     return !group.inherited || (group.level === node.depth-1 && group.entries.length<=5);
   }
-  const galleryItems = sections.filter(groupIsOpen).flatMap(group=>group.entries);
+  const galleryItems = sections.filter(groupIsOpen).flatMap(group=>group.entries.flatMap(e=>{
+    const f=e.fileId?familyByFile.get(e.fileId):undefined;
+    return groupFamilies&&f?familyVisible.get(f.id)??[e]:[e];
+  }));
   const all = groups.flatMap(g => g.entries.map(entry => ({entry, inherited:g.inherited})));
-  const selected: Chosen | undefined = all.find(row => row.entry.key === selectedKey)
+  const rawSelected: Chosen | undefined = all.find(row => row.entry.key === selectedKey)
     ?? (requestedPreview ? all.find(row => row.entry.fileId === requestedPreview
       || row.entry.material?.id === requestedPreview) : undefined);
+  const selected=rawSelected&&(pinnedRevision||params.get('fileLink')==='1')&&requestedPreview===rawSelected.entry.fileId&&rawSelected.entry.target?.kind==='file'
+    ?{...rawSelected,entry:{...rawSelected.entry,target:{...rawSelected.entry.target,revision:pinnedRevision}}}:rawSelected;
   useEffect(() => {
     if (!selected || panelFull) return undefined;
     // Saved widths from an older version can exceed the safe bound on a smaller screen.
@@ -241,11 +285,11 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
     signal => get<FileRefs>('file-refs', {ids: selected?.entry.fileId ?? ''}, {signal}),
     {enabled: Boolean(selected?.entry.fileId)});
   const selectedFiles = all.filter(x => !x.inherited && checked.has(x.entry.key));
-  const hasMore = Boolean(query.data?.total && count(data) < query.data.total);
+  const hasMore=Boolean(pages.at(-1)?.hasMore);
   const legacyBackend = Boolean(query.data?.legacy);
   useEffect(() => {
     if (legacyBackend) return undefined;
-    const timer = window.setInterval(() => invalidate('materials-v3:'), 60_000);
+    const timer = window.setInterval(() => refreshFamilies(), 60_000);
     return () => window.clearInterval(timer);
   }, [legacyBackend]);
   const tagChoices = [...new Set(all.flatMap(x => x.entry.tags ?? []))].sort((a,b)=>a.localeCompare(b));
@@ -269,7 +313,18 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
     setTagsDraft((selected?.entry.tags ?? []).join(', '));
   }, [selected?.entry.key, selected?.entry.purpose, selected?.entry.description, selected?.entry.tags?.join('|')]);
 
-  function reload() { invalidate('materials-v3:'); invalidate('materials:'); invalidate('filehub:'); }
+  function reload() { invalidate('materials-v3:'); invalidate('materials:'); invalidate('filehub:'); refreshFamilies(); }
+  async function copyFileLink(entry:Entry,revision?:number){
+    if(!entry.fileId)return;
+    try{
+      if(revision){
+        if(!window.confirm('固定该精确 Revision 并保护其历史快照？'))return;
+        await postFileHub({action:'pin-revision-link',id:entry.fileId,revision,confirm:true});
+      }
+      await navigator.clipboard.writeText('/app'+nodePath(node.id,'materials')+'?preview='+encodeURIComponent(entry.fileId)+(revision?'&revision='+revision:'&fileLink=1'));
+      setInfo(revision?'固定 Revision 链接已复制':'独立文件链接已复制');
+    }catch(error){setError(describeError(error));}
+  }
   function choose(entry: Entry, tab: PanelTab = 'preview', full = false) {
     setSelectedKey(entry.key); setPanelTab(tab); setPanelFull(full);
     if (entry.fileId && entry.fileRevision !== undefined) {
@@ -287,8 +342,8 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
     if (!query.data || loadingMore || !hasMore) return;
     setLoadingMore(true);
     try {
-      const more = await get<MaterialsView>('materials-v3', {id:node.id, q:stableSearch,
-        format, source, purpose:purposeFilter, tag:tagFilter, sort, limit:200, offset:count(data)});
+      const more = await get<MaterialsView>(query.data.familyPaging?'materials-v5':'materials-v3', {id:node.id, q:stableSearch,
+        format, source, purpose:purposeFilter, tag:tagFilter, sort, limit:200, offset:pages.at(-1)?.nextOffset??count(data),preview:requestedPreview});
       setExtra(prev => [...prev, more]);
     } catch (failure) { setError('加载更多文件失败：' + describeError(failure)); }
     finally { setLoadingMore(false); }
@@ -300,11 +355,42 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
     setBusy(true); setError(null); setInfo(null);
     let uploaded = false;
     try {
-      const result = await uploadMaterialFile(file, node.id);
+      let name=file.name;
+      let operationId:string=crypto.randomUUID();
+      let reuse=false;
+      let result:Awaited<ReturnType<typeof uploadMaterialFile>>;
+      while(true){
+        try{result=await uploadMaterialFile(file,node.id,{name,operationId,reuse});break;}
+        catch(failure){
+          if(!(failure instanceof ApiError)||failure.status!==409)throw failure;
+          if(failure.code==='identical_content'&&failure.details?.canReuse===true){
+            if(!window.confirm('同名文件内容完全相同。关联已有原件，而不是重复上传？'))return;
+            reuse=true;continue;
+          }
+          if(failure.code==='filename_exists'||failure.code==='source_missing'){
+            const next=window.prompt((failure.code==='source_missing'?'旧文件记录仍存在但原件缺失，保留其历史。':'目标目录存在同名文件，不会覆盖。')+'请输入不同的文件名，或取消。',name);
+            if(!next||next.trim()===name.trim())return;
+            name=next.trim();operationId=crypto.randomUUID();reuse=false;continue;
+          }
+          if(failure.code==='operation_recovery_required'&&typeof failure.details?.operationId==='string'&&failure.details.operationId!==operationId){
+            if(!window.confirm('检测到之前未完成的上传。尝试使用相同文件内容恢复？'))return;
+            operationId=failure.details.operationId;continue;
+          }
+          throw failure;
+        }
+      }
       uploaded = true;
-      const saved = await post<NodeResult>('material-add', {id:node.id, baseRevision:node.revision,
-        type:'file',fileId:result.id,title:file.name});
-      afterWrite(saved.node); reload(); setExtra([]);
+      const direct=groups.some(g=>!g.inherited&&g.entries.some(e=>e.fileId===result.id));
+      if(result.node)afterWrite(result.node);
+      if(!result.associated&&!direct){
+        const current=await get<NodeDTO>('node',{id:node.id});
+        const saved = await post<NodeResult>('material-add', {id:node.id, baseRevision:current.revision,
+          type:'file',fileId:result.id,title:result.name});
+        afterWrite(saved.node);
+      }
+      reload(); setExtra([]);
+      try{await confirmUploadedFamily(node.id,result.id);}
+      catch(failure){setError('文件已保留。版本归组需要确认：'+describeError(failure));}
       setInfo('文件已安全入库并关联当前层级。');
     } catch (failure) {
       setError((uploaded ? '文件已入库但关联失败，原件已保留。' : '新增文件失败。') + describeError(failure));
@@ -438,12 +524,18 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
     } finally {setBusy(false);}
   }
 
-  return <div className="materials-explorer-v3" data-read-only="true">
-    {data.lineage?.length ? <nav className="material-lineage task-path" aria-label="Materials 所属路径">
-      {data.lineage.map((p,i)=><span key={p.id}>{i?' › ':''}<AppLink to={nodePath(p.id,'materials')}>{p.title}</AppLink></span>)}
-    </nav>:null}
-    <header className="materials-v3-title"><div><h2>Materials</h2>
+  return <div className="materials-explorer-v3 materials-library-compact" data-read-only="true" data-gallery-size={gallerySize}>
+    {familyManager?<DocumentFamilies node={node} onClose={()=>setFamilyManager(false)}/>:null}
+    {integrityManager?<MaterialIntegrity mode={integrityManager} onClose={()=>setIntegrityManager(null)}/>:null}
+    <header className="materials-v3-title">
+      <div className="materials-library-context"><h2>Materials</h2><span className="materials-library-count">{groupFamilies&&(query.data?.itemCount??displayGroups.reduce((n,g)=>n+g.entries.length,0))!==(query.data?.total??0)?(query.data?.itemCount??displayGroups.reduce((n,g)=>n+g.entries.length,0))+' 项 · ':''}{query.data?.total ?? 0} 份文件</span>
+        {data.lineage?.length ? <nav className="material-lineage task-path" aria-label="Materials 所属路径">
+          {data.lineage.map((p,i)=><span key={p.id}>{i?' › ':''}<AppLink to={nodePath(p.id,'materials')}>{p.title}</AppLink></span>)}
+        </nav>:null}
       </div>
+      <div className="materials-v3-toolbar">
+      <label className="materials-v3-search"><Icon name="search" size={16}/><span className="visually-hidden">搜索 Materials</span>
+        <input type="search" value={search} placeholder="搜索资料…" onChange={e=>setSearch(e.target.value)}/></label>
       <div className="materials-v3-add">
         <input className="visually-hidden" type="file" ref={fileInput} aria-label="Choose new Material file"
           disabled={busy} onChange={e=>void upload(e.target.files?.[0])}/>
@@ -452,11 +544,8 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
         <button className="btn" type="button" disabled={busy||Boolean(node.archivedAt)||legacyBackend} onClick={()=>setPickOpen(true)}><Icon name="open" size={15}/> 关联已有</button>
         <button className="btn" type="button" disabled={busy||Boolean(node.archivedAt)||legacyBackend} onClick={()=>setLinkOpen(true)}>添加链接</button></div></DisclosureMenu>
       </div>
-    </header>
-    <div className="materials-v3-toolbar">
-      <label className="materials-v3-search"><Icon name="search" size={16}/><span className="visually-hidden">搜索 Materials</span>
-        <input type="search" value={search} placeholder="搜索文件名、标签、描述、来源…" onChange={e=>setSearch(e.target.value)}/></label>
-      <DisclosureMenu className="quiet-filters"><summary className="btn">筛选与排序{[format,source,purposeFilter,tagFilter].filter(Boolean).length ? ' · '+[format,source,purposeFilter,tagFilter].filter(Boolean).length : ''}</summary>
+
+      <DisclosureMenu className="quiet-filters"><summary className="btn material-toolbar-icon" title="筛选与排序" aria-label="筛选与排序"><Icon name="list" size={16}/>{[format,source,purposeFilter,tagFilter].filter(Boolean).length || ''}</summary>
       <div className="quiet-filter-fields"><label>格式 <select aria-label="Material format" value={format} onChange={e=>setFormat(e.target.value)}>
         <option value="">全部</option>{['pdf','docx','xlsx','pptx','html','md','png','jpg','txt'].map(x=><option key={x} value={x}>{x.toUpperCase()}</option>)}
       </select></label>
@@ -476,11 +565,20 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
       </div></DisclosureMenu>
       {[[format,setFormat],[source,setSource],[purposeFilter,setPurposeFilter],[tagFilter,setTagFilter]].map(([value,clear],i)=>typeof value==='string' && value && typeof clear==='function' ? <button key={i} type="button" className="btn quiet-chip" onClick={()=>clear('')} aria-label={'清除'+['格式','来源','用途','标签'][i]+'筛选'}>{['格式','来源','用途','标签'][i]} · {value} ×</button>:null)}
 
-      <DisclosureMenu className="material-tools"><summary className="btn">管理</summary><div>
+      <DisclosureMenu className="material-tools"><summary className="btn material-toolbar-icon" title="管理" aria-label="管理"><Icon name="settings" size={16}/></summary><div>
+      {resourceStudioAvailable?<button type="button" className="btn" onClick={()=>navigate(nodePath(node.id,'materials')+'?view=workspace')}>HTML Resource Studio</button>:null}
+      {familyQuery.data?.eligible!==false?<button type="button" className="btn" disabled={legacyBackend} onClick={()=>setFamilyManager(true)}>Document Families{familyQuery.data?.candidates.length?' · '+familyQuery.data.candidates.length:''}</button>:null}
+      <button type="button" className="btn" disabled={legacyBackend} onClick={()=>setIntegrityManager('integrity')}>File Integrity</button>
+      <button type="button" className="btn" disabled={legacyBackend} onClick={()=>setIntegrityManager('trash')}>Recycle Bin</button>
       <button type="button" className="btn" disabled={legacyBackend} onClick={()=>setTagManagerOpen(true)}>管理 Tags</button>
       <button type="button" className="btn" onClick={()=>{reload();setExtra([]);}}>刷新</button>
       <button type="button" className="btn" disabled={legacyBackend} aria-pressed={batch} onClick={()=>{setBatch(v=>!v);setChecked(new Set());}}>{batch ? "退出多选" : "多选"}</button></div></DisclosureMenu>
-    </div>
+      <div className="materials-v3-summary">
+        <button className="btn material-toolbar-icon" type="button" title={gallery?'切换列表':'切换画廊'} aria-label="切换画廊视图" aria-pressed={gallery} onClick={()=>setGallery(!gallery)}><Icon name={gallery?'list':'layout'} size={16}/></button>
+        {gallery&&!selected?<div className="material-density" role="group" aria-label="画廊大小">{gallerySizes.map((size,i)=><button key={size} type="button" title={['小 · 显示更多文件','中 · 均衡布局','大 · 更大预览'][i]} aria-label={['小','中','大'][i]+'画廊'} aria-pressed={gallerySize===size} onClick={()=>setGallerySize(size)}>{['S','M','L'][i]}</button>)}</div>:null}
+        <label><span className="visually-hidden">分组</span><select aria-label="分组" title="分组方式" value={grouping} onChange={e=>setGrouping(e.target.value)}><option value="level">Level</option><option value="type">文件类型</option><option value="date">修改日期</option></select></label>
+      </div>
+    </div></header>
     {batch ? <div className="materials-v3-batch" role="toolbar" aria-label="Bulk Material actions">
       <strong>已选择 {selectedFiles.length}</strong>
       <button className="btn" type="button" disabled={!selectedFiles.length} onClick={downloadChecked}>批量下载 ZIP</button>
@@ -503,7 +601,7 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
       className={`materials-v3-workspace ${selected?'has-preview':''} ${panelFull?'is-full':''}`}>
       <div className="materials-v3-list-area">
         {lightbox && galleryItems.length>0 && <MaterialLightbox initial={lightbox.key} origin={lightbox.origin} items={galleryItems} onClose={()=>setLightbox(null)} onPreview={entry=>choose(entry)} onDelete={entry=>{setLightbox(null);void trashFile(entry);}} deleteDisabled={busy||legacyBackend}/>}
-        <div className="materials-v3-summary"><button className="btn" type="button" aria-label="切换画廊视图" aria-pressed={gallery} onClick={()=>setGallery(!gallery)}>{gallery?'切换列表':'切换画廊'}</button><strong>{query.data?.total ?? 0} 份关联资料</strong><label>分组 <select value={grouping} onChange={e=>setGrouping(e.target.value)}><option value="level">Level</option><option value="type">文件类型</option><option value="date">修改日期</option></select></label></div>
+
         {sections.map(section=>{
           const group=section;
           const entries=section.entries;
@@ -521,14 +619,18 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
             {open ? <ul className={selected?"materials-v3-rows file-name-list":gallery?"materials-v3-rows material-gallery":"materials-v3-rows"}>{entries.map(entry=>{
               const group=owners.get(entry.key)!;
               const key=entryKey(entry); const active=selected?.entry.key===key;
+              const family=groupFamilies&&entry.fileId?familyByFile.get(entry.fileId):undefined;
+              const members=family?familyVisible.get(family.id)??[]:[];
+              const familyExpanded=Boolean(family&&expandedFamilies.has(family.id));
+              const dragKey=orderId(entry);
               const hasChange = Boolean(entry.fileId && entry.fileRevision!==undefined && seen[entry.fileId]!==undefined && entry.fileRevision>(seen[entry.fileId] ?? 0));
               const download=entry.fileId?fileUrl(entry.fileId,'download'):null;
-              return <li key={key} draggable={gallery&&!selected}
-                onDragStart={e=>{dragged.current=key;e.dataTransfer.setData('text/plain',key);e.dataTransfer.effectAllowed='move';}}
+              return <li key={dragKey} draggable={gallery&&!selected}
+                onDragStart={e=>{dragged.current=dragKey;e.dataTransfer.setData('text/plain',dragKey);e.dataTransfer.effectAllowed='move';}}
                 onDragEnd={()=>{dragged.current='';}}
-                onDragOver={e=>{if(dragged.current && entries.some(x=>x.key===dragged.current)) e.preventDefault();}}
-                onDrop={e=>{if(dragged.current){e.preventDefault();reorder(section,dragged.current,key);dragged.current='';}}}
-                className={active?'is-selected':''} data-card-style="type-accent"
+                onDragOver={e=>{if(dragged.current && entries.some(x=>orderId(x)===dragged.current)) e.preventDefault();}}
+                onDrop={e=>{if(dragged.current){e.preventDefault();reorder(section,dragged.current,dragKey);dragged.current='';}}}
+                className={(active?'is-selected ':'')+(family?'material-family-card':'')} data-card-style="type-accent"
                 data-format={materialFormatOf(entry.fileName, entry.material?.materialType, entry.material?.format)}
                 data-scope={group.inherited?'inherited':'direct'} data-file-id={entry.fileId??undefined}>
                 {gallery && !selected && <button className="gallery-thumb" data-gallery-key={key} aria-label={'放大 '+entry.title} onClick={e=>setLightbox({key,origin:e.currentTarget})}><FileTile key={entry.key} item={entry}/></button>}
@@ -536,7 +638,8 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
                   {batch && !group.inherited ? <input type="checkbox" aria-label={`选择 ${entry.title}`} checked={checked.has(key)} onChange={()=>toggleChecked(key)}/>:null}
                   <MaterialFormatIcon name={entry.fileName} materialType={entry.material?.materialType} format={entry.material?.format}/>
                   <div className="materials-v3-file-info">
-                    <button className="material-compact-name" type="button" title={entry.title} onClick={e=>gallery&&!selected?setLightbox({key,origin:e.currentTarget}):choose(entry)}>{entry.title}</button>
+                    <button className="material-compact-name" type="button" title={entry.title} onClick={e=>gallery&&!selected?setLightbox({key,origin:e.currentTarget}):choose(entry)}>{family?family.title+' · '+(family.members.find(m=>m.fileId===entry.fileId)?.version??''):entry.title}</button>
+                    {family?<button type="button" className="material-family-toggle" aria-expanded={familyExpanded} onClick={()=>setExpandedFamilies(old=>{const next=new Set(old);if(next.has(family.id))next.delete(family.id);else next.add(family.id);return next;})}><Icon name="blocks" size={14}/> {members.length} Versions{members.length<family.members.length?' / '+family.members.length:''} <Icon name={familyExpanded?'chevron-down':'chevron-right'} size={12}/></button>:null}
                     {gallery&&!selected && <small className="gallery-level" title={group.title}>L{group.level}</small>}
                     <div className="gallery-file-details"><div className="materials-v3-file-meta">
                       {formatMaterialCreatedAt(entry.createdAt)?<time>添加 {formatMaterialCreatedAt(entry.createdAt)}</time>:null}
@@ -561,6 +664,8 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
                       <div className="materials-v3-menu">
                         {(!gallery||selected)&&entry.fileId&&!entry.missing?<OpenNativeFile fileId={entry.fileId} name={entry.title}/>:null}
                         {entry.fileId?<button type="button" onClick={()=>choose(entry,'history')}>版本历史</button>:null}
+                        {entry.fileId?<button type="button" onClick={()=>void copyFileLink(entry)}>Copy File Link</button>:null}
+                        {entry.fileId&&entry.fileRevision?<button type="button" onClick={()=>void copyFileLink(entry,entry.fileRevision)}>Pin & Copy Revision</button>:null}
                         <button type="button" onClick={()=>choose(entry,'preview')}>预览</button>
                         <button type="button" onClick={()=>choose(entry,'details')}>详细信息</button>
                         {entry.fileId?<button type="button" onClick={()=>choose(entry,'preview',true)}>最大化预览</button>:null}
@@ -576,6 +681,15 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
                     </DisclosureMenu>
                   </div>
                 </div>
+                {family&&familyExpanded?<div className="material-family-versions">
+                  {members.map((m,i)=><div className="material-family-version" key={m.key}>
+                    <button className="btn" type="button" onClick={()=>choose(m,'preview')} title={m.fileName}>{family.members.find(f=>f.fileId===m.fileId)?.version} · {m.material?.name??m.fileHubRef?.name??m.fileName}</button>
+                    <small>R{m.fileRevision??1} · L{owners.get(m.key)?.level}{i===0&&!stableSearch&&!source&&!format&&!purposeFilter&&!tagFilter?' · Latest':''}{m.missing?' · Missing':''}</small>
+                    <button type="button" className="btn btn-icon" title="Internal Revision" aria-label={'Internal Revision '+m.title} onClick={()=>choose(m,'history')}><Icon name="history" size={14}/></button>
+                  </div>)}
+                  <button type="button" className="btn" onClick={()=>setFamilyManager(true)}>Entire L1 · 管理版本</button>
+                  {(['current','l1'] as const).map(scope=><button type="button" className="btn" key={scope} onClick={()=>void navigator.clipboard.writeText('/app'+nodePath(node.id,'materials')+'?family='+encodeURIComponent(family.id)+'&follow=latest&scope='+scope).then(()=>setInfo('Follow Latest 链接已复制')).catch(e=>setError(describeError(e)))}>Copy Latest · {scope==='current'?'Current':'L1'}</button>)}
+                </div>:null}
               </li>;
             })}</ul>:null}
           </section>;
@@ -635,7 +749,7 @@ export function MaterialsExplorerV3({ node }: { node: NodeDTO }) {
             {selected.inherited?<p className="muted">继承资料只能在原始所属节点编辑关联元数据。</p>:<button className="btn btn-primary" type="button" disabled={busy||legacyBackend} onClick={()=>void saveMeta()}>保存元数据</button>}
           </div>:null}
           {panelTab==='history' && selected.entry.fileId?<FileVersionTools key={selected.entry.fileId} fileId={selected.entry.fileId} openInitially
-              pinnedRevision={selected.entry.target?.kind==='file'?selected.entry.target.revision:null}/>:null}
+              pinnedRevision={selected.entry.target?.kind==='file'?selected.entry.target.revision:null} onCopyRevision={revision=>void copyFileLink(selected.entry,revision)}/>:null}
           {panelTab==='history' && !selected.entry.fileId?<p className="muted">外部链接没有 File Hub 版本历史。</p>:null}
           {panelTab==='links'?<div className="materials-v3-links">
             {!selected.entry.fileId?<p className="muted">外部链接仅关联当前工作项。</p>:null}

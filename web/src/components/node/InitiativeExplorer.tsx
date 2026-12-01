@@ -118,7 +118,7 @@ export function InitiativeExplorer({ node, tab, tree }: {
           </div>}
 
         </section> : null}
-        {activeTab === 'workstreams' ? <>
+        {activeTab === 'workstreams' ? <section className="l1-canvas-tasks-panel" aria-label="Project Tasks">
           <div className="l1-canvas-panel-heading">
             <div><h2>Project Tasks</h2></div>
             {!node.archivedAt ? <button type="button" className="btn btn-primary" onClick={() =>
@@ -130,7 +130,7 @@ export function InitiativeExplorer({ node, tab, tree }: {
             sourceOptions={sourceOptions} projectRootId={node.id} inlineDue
             onStatusChange={(task,to)=>{void move(task,to);}}/>
           {dialog}
-        </> : null}
+        </section> : null}
         <div className="l1-canvas-notes" hidden={activeTab !== 'notes'}>
           <NotesTab key={node.id} node={node} focused/>
         </div>

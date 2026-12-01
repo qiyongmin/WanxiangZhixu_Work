@@ -394,7 +394,7 @@ class VideoRangeHandler(http.server.SimpleHTTPRequestHandler):
         # Existing File ID editing/revision uploads remain forbidden in the browser.
         if upload:
             q=parse_qs(urlsplit(self.path).query)
-            node_upload = set(q) == {'nodeId', 'name'} and len(q.get('nodeId', [])) == 1
+            node_upload = {'nodeId','name'} <= set(q) <= {'nodeId','name','operationId','reuse','associate'} and all(len(v)==1 for v in q.values()) and q.get('reuse',['0'])[0] in ('0','1') and q.get('associate',['0'])[0] in ('0','1')
             note_upload = set(q) == {'notePageId', 'operationId', 'name'} and len(q.get('notePageId', [])) == 1
             legacy_upload = (set(q) == {'folder', 'name'} and
                              q.get('folder') == ['Projects/WorkHub/Materials'])
@@ -451,18 +451,24 @@ class VideoRangeHandler(http.server.SimpleHTTPRequestHandler):
                             'name':safe_name}})
                         return
                     name=operation+'_'+safe_name
-                data=file_hub.upload(folder,name,raw)
+                associate='nodeId' in q and q.get('associate')==['1']
+                if associate:
+                    import work_material_uploads
+                    work_material_uploads.begin(q['nodeId'][0],folder,name,raw,q.get('operationId',[None])[0])
+                data=file_hub.upload(folder,name,raw,operation_id=q.get('operationId',[None])[0] if 'nodeId' in q else None,reuse=q.get('reuse')==['1'])
+                if associate:
+                    data.update(work_material_uploads.finish(data['operationId'],data['id']))
                 if 'notePageId' in q:
                     data.update(notebook_v35.attach_upload(pid,data['id'],operation))
             else:
                 if not 0<length<=3_000_000:raise ValueError('Invalid request length')
                 payload=json.loads(self.rfile.read(length))
                 if not isinstance(payload,dict):raise ValueError('Invalid request')
-                if payload.get('action') not in ('link','unlink','tags','rename-tag','delete-source','cleanup-missing'):
+                if payload.get('action') not in ('link','unlink','tags','rename-tag','delete-source','cleanup-missing','pin-revision-link','unpin-revision-link','resolve-path','restore-source'):
                     self._send_json(403,{'ok':False,'error':'File editing is read-only in the web UI. Use the storage folder to modify content, or the explicit delete-source action to delete a file.'});return
                 data=file_hub.act(payload)
             self._send_json(200,{'ok':True,'data':data})
-        except file_hub.Conflict as exc:self._send_json(409,{'ok':False,'error':str(exc)})
+        except file_hub.Conflict as exc:self._send_json(409,{'ok':False,'error':str(exc),'code':exc.code or 'file_conflict','details':exc.details})
         except file_hub.Missing as exc:self._send_json(404,{'ok':False,'error':str(exc)})
         except (ValueError,KeyError,TypeError,UnicodeError) as exc:self._send_json(400,{'ok':False,'error':str(exc)})
         except (OSError,sqlite3.DatabaseError):
@@ -523,6 +529,8 @@ class VideoRangeHandler(http.server.SimpleHTTPRequestHandler):
             if path=='/api/file-hub/linked':
                 data=file_hub.linked_context((query.get('type') or [''])[0],(query.get('id') or [''])[0])
                 self._send_json(200,{'ok':True,'data':data});return
+            if path=='/api/file-hub/integrity':
+                self._send_json(200,{'ok':True,'data':file_hub.integrity_report()});return
             if path=='/api/file-hub/health':
                 data=file_hub.storage_health()
                 self._send_json(200,{'ok':True,'data':data});return
@@ -965,8 +973,11 @@ class VideoRangeHandler(http.server.SimpleHTTPRequestHandler):
 def _notes_v35_maintenance(stop):
     """Local-only, bounded retry for structured Notes projection/File Hub outboxes."""
     import work_notebook_v35
+    import work_material_uploads
     while not stop.is_set():
         try:work_notebook_v35.reconcile_pending(limit=30)
+        except (OSError,sqlite3.Error,ValueError):pass
+        try:work_material_uploads.recover(limit=30)
         except (OSError,sqlite3.Error,ValueError):pass
         stop.wait(30)
 

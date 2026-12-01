@@ -220,7 +220,7 @@ export function NotebookV3({node}:{node:NodeDTO}) {
   const [showArchivedEvents,setShowArchivedEvents]=useState(false);
   const [searchOpen,setSearchOpen]=useState(false);
   const [toolbarHost,setToolbarHost]=useState<HTMLDivElement|null>(null);
-  const [source,setSource]=useState('');
+  const [source,setSource]=useState(node.id);
   const [kind,setKind]=useState('');
   const [dateFrom,setDateFrom]=useState('');
   const [dateTo,setDateTo]=useState('');

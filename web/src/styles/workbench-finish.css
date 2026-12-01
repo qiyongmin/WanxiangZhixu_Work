@@ -1,15 +1,148 @@
 /* Selected finish: icy surfaces, compact controls. */
-.kanban-column[data-column="Planned"] {--lane-ink:#8090aa}
-.kanban-column[data-column="In Progress"] {--lane-ink:#4897cf}
-.kanban-column[data-column="Waiting"] {--lane-ink:#c99a41}
-.kanban-column[data-column="Blocked"] {--lane-ink:#c87878}
+/* Light, compact navigation: brand / centered command / global actions. */
+:root .app-shell .entries-top .cockpit-glass-entry{
+  display:flex;justify-content:flex-start;align-items:center;gap:10px;min-height:44px;
+  padding:7px 12px;border:1px solid color-mix(in srgb,#779dcc 20%,var(--border));border-radius:8px;
+  background:color-mix(in srgb,#a6c4ee 7%,var(--surface));
+  color:#365f91;font-size:14px;font-weight:680;box-shadow:none;
+}
+:root .app-shell .entries-top .cockpit-glass-entry:is(:hover,.is-active){
+  background:color-mix(in srgb,#a6c4ee 15%,var(--surface));border-color:color-mix(in srgb,#779dcc 45%,var(--border));
+}
+:root .app-shell .entries-top .cockpit-glass-entry .glass-navigation-icon{width:24px;height:24px;flex:0 0 24px}
+:root .app-shell .toolbar.toolbar-refined{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,248px) minmax(0,1fr);
+  align-items:center;gap:10px;padding:4px 12px;
+  background:linear-gradient(110deg,var(--surface),color-mix(in srgb,#d9e3fa 9%,var(--surface)) 52%,var(--surface));
+  border-bottom:1px solid var(--border);overflow:visible;
+}
+.toolbar-refined .toolbar-leading,.toolbar-refined .toolbar-actions{
+  display:flex;align-items:center;gap:6px;min-width:0;
+}
+.toolbar-refined .toolbar-leading{justify-self:start}
+.toolbar-refined .toolbar-actions{justify-self:end;justify-content:flex-end;white-space:nowrap}
+.toolbar-refined .toolbar-search{min-width:0;width:100%;justify-self:center}
+:root .app-shell .toolbar-refined .focus-command{
+  display:flex;width:100%;min-width:0;justify-content:flex-start;align-items:center;gap:7px;
+  min-height:34px;padding:5px 9px;border-radius:9px;
+  border:1px solid var(--border);background:color-mix(in srgb,var(--surface) 72%,var(--bg-subtle));
+  color:var(--text-muted);box-shadow:none;font-size:12px;
+}
+.toolbar-refined .focus-command>span{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.toolbar-refined .focus-command>svg,.toolbar-refined .focus-command>kbd{flex:none}
+.toolbar-refined .focus-command>kbd{font-size:10px;border-color:var(--border);border-radius:4px;padding:2px 4px;opacity:1}
+:root .app-shell .toolbar-refined :is(.toolbar-action,.ai-resource-entry,.btn-icon){
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:0 0 auto;
+  min-height:34px;min-width:34px;box-sizing:border-box;white-space:nowrap;
+  padding:5px 9px;border:1px solid var(--border);border-radius:8px;
+  background:color-mix(in srgb,var(--surface) 82%,var(--bg-subtle));
+  color:var(--text);font-size:12px;font-weight:570;line-height:1;text-decoration:none;box-shadow:none;
+}
+:root .app-shell .toolbar-refined .btn-icon{padding:5px;width:34px}
+:root .app-shell .toolbar-refined .ai-resource-entry{
+  background:color-mix(in srgb,#b8a0f4 6%,var(--surface));color:#6545a0;
+  border-color:color-mix(in srgb,#b8a0f4 32%,var(--border));font-weight:640;
+}
+:root .app-shell .toolbar-refined .ai-resource-entry .glass-navigation-icon{width:19px;height:19px;flex:0 0 19px}
+:root .app-shell .toolbar-refined :is(.toolbar-action,.btn-icon,.focus-command):is(:hover,[aria-pressed=true],[aria-expanded=true]){
+  background:var(--bg-subtle);border-color:var(--border-strong);color:var(--text)
+}
+:root .app-shell .toolbar-refined .ai-resource-entry:is(:hover,.is-active){
+  background:color-mix(in srgb,#b8a0f4 14%,var(--surface));border-color:color-mix(in srgb,#b8a0f4 60%,var(--border))
+}
+:root[data-theme=dark] .app-shell .entries-top .cockpit-glass-entry{color:#a7c8f5}
+:root[data-theme=dark] .app-shell .toolbar-refined .ai-resource-entry{color:#d8c6ff}
+:root .app-shell .toolbar-refined .settings-entry{order:10}
+:root .app-shell .toolbar-refined .notify-status{flex:0 0 auto;margin:0;font-size:0;display:inline-flex;align-items:center;gap:0}
+.toolbar-refined .notify-status>svg{display:none}
+.toolbar-refined .notify-status>a{font-size:11px;display:inline-flex;align-items:center;min-height:34px;padding:5px 7px;border:1px solid var(--border);border-radius:8px;background:var(--surface);text-decoration:none}
+@media(min-width:1001px) and (max-width:1359px){
+  .toolbar-refined .toolbar-action-label{display:none}
+}
+@media(max-width:1000px){
+  :root .app-shell .toolbar.toolbar-refined{display:flex;gap:6px}
+  .toolbar-refined .toolbar-search{flex:1 1 auto;width:auto;min-width:34px;max-width:248px;margin-inline:auto}
+  .toolbar-refined .toolbar-actions{flex:0 0 auto}
+  .toolbar-refined .ai-resource-entry-label,.toolbar-refined .toolbar-action-label{display:none}
+  :root .app-shell .toolbar-refined :is(.toolbar-action,.ai-resource-entry){padding:5px;min-width:34px}
+  :root .app-shell .toolbar-refined .focus-command{justify-content:center;padding:5px}
+  :root .app-shell .toolbar-refined :is(.notify-status,.toolbar-notify){display:none}
+}
+@media(max-width:779px){
+  :root .app-shell .toolbar.toolbar-refined{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;padding-inline:5px;gap:5px}
+  :root .app-shell .toolbar.toolbar-refined::-webkit-scrollbar{display:none}
+  .toolbar-refined .toolbar-leading,.toolbar-refined .toolbar-actions{gap:4px}
+  .toolbar-refined .toolbar-search{flex:1 0 34px}
+}
+@media(pointer:coarse){
+  :root .app-shell .toolbar-refined :is(.toolbar-action,.ai-resource-entry,.btn-icon,.focus-command){min-width:44px;min-height:44px}
+  :root .app-shell .toolbar-refined .btn-icon{width:44px}
+  .toolbar-refined .toolbar-search{min-width:44px}
+}
+@media(prefers-reduced-motion:no-preference){
+  :root .app-shell :is(.cockpit-glass-entry,.ai-resource-entry,.toolbar-action){transition:background .15s,border-color .15s}
+}
+
+/* Tiffany Board — approved 03 Silk Edge. Visual styling only.
+ * Preserve grid, spacing, native details, drag activators and action layout. */
+.kanban-column[data-column="Planned"] {--lane-ink:#586b82;--lane-wash:#e9edf3;--lane-edge:#b3bfce}
+.kanban-column[data-column="In Progress"] {--lane-ink:#327b77;--lane-wash:#d8efeb;--lane-edge:#87c5be}
+.kanban-column[data-column="Waiting"] {--lane-ink:#8a7651;--lane-wash:#f2ecdf;--lane-edge:#cfbf9e}
+.kanban-column[data-column="Blocked"] {--lane-ink:#956270;--lane-wash:#f1e3e7;--lane-edge:#caa5af}
+:root[data-theme="dark"] .kanban-column[data-column="Planned"] {--lane-ink:#bac9dc;--lane-wash:#303c4c;--lane-edge:#8799af}
+:root[data-theme="dark"] .kanban-column[data-column="In Progress"] {--lane-ink:#a0d8d1;--lane-wash:#254744;--lane-edge:#6caaa3}
+:root[data-theme="dark"] .kanban-column[data-column="Waiting"] {--lane-ink:#dacaa8;--lane-wash:#443d30;--lane-edge:#b3a17e}
+:root[data-theme="dark"] .kanban-column[data-column="Blocked"] {--lane-ink:#e0b5c2;--lane-wash:#49343c;--lane-edge:#b68d9a}
 :root .app-shell .main-scroll .kanban .kanban-column[data-column] {
-  background:color-mix(in srgb,var(--lane-ink) 9%,var(--bg-subtle));
+  background:color-mix(in srgb,var(--surface) 72%,var(--bg-subtle));
+  border-color:color-mix(in srgb,var(--lane-edge) 22%,var(--border));
+  border-radius:9px;
+}
+:root .app-shell .main-scroll .kanban .kanban-column[data-column] .column-head {
+  background:transparent;
+  box-shadow:inset 0 -1px color-mix(in srgb,var(--lane-edge) 65%,transparent);
+}
+:root .app-shell .main-scroll .kanban .kanban-column[data-column] .column-head .status-badge {
+  color:var(--lane-ink);background:transparent;
+}
+:root .app-shell .main-scroll .kanban .kanban-column[data-column] .column-head .status-badge::before {
+  background:var(--lane-edge);box-shadow:none;
+}
+:root .app-shell .main-scroll .kanban .kanban-column[data-column] .column-head .count-badge {
+  color:var(--lane-ink);background:color-mix(in srgb,var(--lane-wash) 52%,var(--surface));
 }
 :root .app-shell .main-scroll .kanban .kanban-column[data-column] .kanban-card {
-  background:linear-gradient(135deg,color-mix(in srgb,var(--lane-ink) 22%,var(--surface)),color-mix(in srgb,var(--lane-ink) 7%,var(--surface)));
-  border-color:color-mix(in srgb,var(--lane-ink) 38%,var(--border));
+  background:linear-gradient(90deg,var(--lane-wash) 0%,color-mix(in srgb,var(--surface) 94%,var(--bg-subtle)) 55%,var(--surface) 100%);
+  border:1px solid color-mix(in srgb,var(--lane-edge) 65%,var(--border));
+  border-radius:8px;
+  box-shadow:inset 0 1px 0 #ffffff80,0 1px 4px #4a627c12;
 }
+:root .app-shell .main-scroll .kanban .kanban-column[data-column] .kanban-card::before {
+  content:"";display:block;position:absolute;inset:4px auto 4px 1px;
+  width:4.5px;height:auto;border-radius:2px;
+  background:var(--lane-edge);pointer-events:none;
+}
+:root[data-theme="dark"] .app-shell .main-scroll .kanban .kanban-column[data-column] .kanban-card {
+  box-shadow:inset 0 1px 0 #ffffff0d,0 1px 4px #00000026;
+}
+:root .app-shell .main-scroll .kanban .kanban-column[data-column] .kanban-card .drag-handle {color:var(--lane-ink)}
+:root .app-shell .main-scroll .kanban .kanban-column[data-column] .kanban-card .board-task-details[open] .card-actions {
+  border-top-color:color-mix(in srgb,var(--lane-edge) 42%,var(--border));
+}
+:root .app-shell .main-scroll .kanban .kanban-column.is-over[data-column] {
+  background:color-mix(in srgb,var(--lane-wash) 58%,var(--surface));
+  border-color:var(--lane-edge);
+}
+:root .app-shell .main-scroll .kanban .kanban-column.is-over[data-column] .column-cards {
+  box-shadow:inset 3px 0 var(--lane-edge);
+}
+@media (hover:hover) and (pointer:fine) {
+  :root .app-shell .main-scroll .kanban .kanban-column[data-column] .kanban-card:not(.is-dragging,.is-overlay):is(:hover,:focus-within) {
+    border-color:var(--lane-edge);outline:1px solid var(--lane-edge);
+    box-shadow:0 2px 6px #4a627c1c;
+  }
+}
+
 .material-gallery .gallery-level {position:absolute;top:7px;left:58px;padding:2px 5px;background:var(--surface);color:var(--text-muted);border-radius:4px;font-size:10px;pointer-events:none}
 
 :root {
@@ -63,9 +196,17 @@
 }
 :root .app-shell :is(.l1-canvas-tabs,.focus-tabs)>button.is-active::after{display:none}
 
-:root .app-shell .l1-canvas-workstreams + .l1-canvas-panel-heading{
-  margin-top:24px;padding-top:17px;border-top:1px solid var(--border);
+/* Two independent Overview surfaces, with actual canvas background between them. */
+:root .app-shell .l1-project-canvas .l1-canvas-content[data-l1-panel="workstreams"]{
+  display:grid;gap:18px;padding:0;border:0;background:transparent;box-shadow:none;
 }
+:root .app-shell .l1-project-canvas .l1-canvas-content[data-l1-panel="workstreams"] > :is(.l1-canvas-workstreams,.l1-canvas-tasks-panel){
+  min-width:0;margin:0;padding:clamp(12px,1.6vw,22px);border:1px solid var(--border);border-radius:var(--radius-lg);
+  background:var(--surface);box-shadow:var(--shadow-sm);
+}
+:root .app-shell .l1-project-canvas .l1-canvas-content[data-l1-panel="workstreams"] > .l1-canvas-workstreams{order:0}
+:root .app-shell .l1-project-canvas .l1-canvas-tasks-panel{order:1}
+@media(max-width:600px){:root .app-shell .l1-project-canvas .l1-canvas-content[data-l1-panel="workstreams"]{gap:12px}}
 :root .app-shell .node-title-row .node-actions{margin-inline-start:8px;flex:0 0 auto}
 :root .app-shell .l1-project-canvas .tasks-browser{container-type:inline-size}
 :root .app-shell .l1-project-canvas .tasks-toolbar {flex-wrap:nowrap;gap:6px}
@@ -95,7 +236,8 @@
 @media(min-width:851px){.app-shell .kbw-journal-layout.has-event{grid-template-columns:minmax(200px,var(--kbw-journal-side,26%)) 6px minmax(0,1fr)}}
 .app-shell .kbw-journal-composer{gap:7px}
 .app-shell .kbw-journal-composer :is(.event-properties,.event-formatting,.kbw-journal-references)>summary{cursor:pointer;font-size:.82rem;color:var(--text-muted);padding:4px 0}
-.app-shell .kbw-journal-editor-body{min-height:clamp(230px,42vh,520px)}
+.app-shell .kbw-journal-editor-body{min-height:clamp(400px,58vh,960px)}
+@media(max-width:600px){.app-shell .kbw-journal-editor-body{min-height:360px}}
 /* Interactive surfaces use the same focus color as the project tabs. */
 .app-shell :is(.l1-canvas-workstream-card, .l1-dock-tool, .tree-label, .btn,
   .notebook-section-tabs button, .notebook-page-row button, summary):focus-visible {

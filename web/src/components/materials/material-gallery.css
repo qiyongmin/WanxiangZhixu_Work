@@ -26,8 +26,35 @@
 
 /* The cover determines the card geometry; only its caption participates below it. */
 :root .app-shell .materials-explorer-v3 .material-gallery {
-  grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:14px;
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--gallery-tile-min,255px)),1fr));gap:var(--gallery-gap,10px);
 }
+.materials-library-compact[data-gallery-size="small"]{--gallery-tile-min:165px;--gallery-gap:8px}
+.materials-library-compact[data-gallery-size="medium"]{--gallery-tile-min:255px;--gallery-gap:10px}
+.materials-library-compact[data-gallery-size="large"]{--gallery-tile-min:360px;--gallery-gap:14px}
+:root .app-shell .materials-library-compact{gap:7px}
+:root .app-shell .materials-library-compact .materials-v3-title{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;min-width:0;padding:2px 0}
+.materials-library-context{display:flex;align-items:baseline;gap:6px 10px;flex:0 1 auto;min-width:0;flex-wrap:wrap}
+:root .app-shell .materials-library-compact .materials-v3-title h2{font-size:1.04rem;font-weight:720;line-height:1.4;margin:0}
+.materials-library-count{font-size:.76rem;color:var(--text-muted);white-space:nowrap}
+:root .app-shell .materials-library-context .material-lineage{margin:0;padding:0;min-width:0;font-size:.73rem;line-height:1.3;overflow-wrap:anywhere;white-space:normal}
+:root .app-shell .materials-library-compact .materials-v3-toolbar{display:flex;flex:1 1 540px;gap:5px;align-items:center;padding:0;border:0;border-radius:0;background:transparent;min-width:0;justify-content:flex-end}
+:root .app-shell .materials-library-compact .materials-v3-search{flex:1 1 140px;min-width:90px;max-width:380px;padding:0 6px}
+:root .app-shell .materials-library-compact .materials-v3-search input{padding:5px 3px;min-height:28px;font-size:12px}
+:root .app-shell .materials-library-compact .materials-v3-add{width:auto;flex:0 0 auto;gap:0}
+:root .app-shell .materials-library-compact .materials-v3-add .btn{min-height:30px;flex:none;white-space:nowrap}
+:root .app-shell .materials-library-compact .materials-v3-summary{display:flex;align-items:center;gap:5px;flex:0 0 auto;flex-wrap:wrap}
+:root .app-shell .materials-library-compact .material-toolbar-icon{display:inline-flex;align-items:center;justify-content:center;min-height:30px;min-width:30px;padding:4px 6px;gap:3px}
+:root .app-shell .materials-library-compact .materials-v3-summary select{font-size:12px;min-height:30px;padding:3px 4px;max-width:104px}
+.material-density{display:inline-flex;align-items:center;padding:2px;gap:2px;border:1px solid var(--border);border-radius:7px;background:var(--bg-subtle)}
+.material-density button{min-width:25px;height:24px;padding:0 4px;font:inherit;font-size:12px;color:var(--text-muted);border:1px solid transparent;border-radius:4px;background:transparent;cursor:pointer}
+.material-density button[aria-pressed=true]{color:var(--accent-text);background:var(--surface);border-color:var(--border);box-shadow:0 1px 3px #0001;font-weight:700}
+:root .app-shell .materials-library-compact .materials-v3-list-area{gap:7px}
+:root .app-shell .materials-library-compact .materials-v3-group-head{padding:4px 8px}
+:root .app-shell .materials-library-compact[data-gallery-size="small"] .material-gallery .materials-v3-row{padding:5px 7px}
+:root .app-shell .materials-library-compact[data-gallery-size="small"] .material-gallery .material-compact-name{font-size:.75rem;line-height:1.35}
+@media(max-width:650px){:root .app-shell .materials-library-compact .materials-v3-toolbar{flex:1 1 100%;justify-content:flex-start}:root .app-shell .materials-library-compact .materials-v3-search{max-width:none;flex:1 1 110px}:root .app-shell .materials-library-compact .materials-v3-summary{flex:1 1 auto;justify-content:flex-start}.materials-library-compact[data-gallery-size="small"]{--gallery-tile-min:125px}}
+@media(pointer:coarse){.material-density button{min-height:32px;min-width:32px}}
+
 :root .app-shell .materials-explorer-v3 .material-gallery>li[data-card-style] {
   position:relative;display:flex;flex-direction:column;padding:0;min-width:0;
 }
@@ -47,7 +74,22 @@
   position:absolute;inset:7px auto auto 7px;z-index:1;min-width:0;width:auto;height:19px;min-height:0;padding:2px 5px;display:inline-flex;align-items:center;border-radius:4px;background:var(--surface);pointer-events:none;
 }
 .material-gallery .materials-v3-row>.material-format-icon svg {display:none}
-.material-gallery .materials-v3-row>.material-format-icon .material-format-label {position:static;font-size:9px;line-height:1}
+.material-gallery .materials-v3-row>.material-format-icon .material-format-label {position:static;font-size:9px;line-height:1;font-weight:800;letter-spacing:.045em}
+:root .app-shell .material-gallery .materials-v3-row>.material-format-icon{
+  --type-ink:#475569;background:var(--type-ink);color:#fff;border:1px solid #ffffff80;
+  box-shadow:0 1px 5px #11182735,0 0 0 1px #11182712;
+}
+:root .app-shell .material-gallery .material-format-icon[data-file-format="pdf"]{--type-ink:#b4233b}
+:root .app-shell .material-gallery .material-format-icon[data-file-format="word"]{--type-ink:#2457a9}
+:root .app-shell .material-gallery .material-format-icon[data-file-format="sheet"]{--type-ink:#13734b}
+:root .app-shell .material-gallery .material-format-icon[data-file-format="slides"]{--type-ink:#b84922}
+:root .app-shell .material-gallery .material-format-icon[data-file-format="html"]{--type-ink:#6741b5}
+:root .app-shell .material-gallery .material-format-icon[data-file-format="markdown"]{--type-ink:#176c80}
+:root .app-shell .material-gallery .material-format-icon[data-file-format="image"]{--type-ink:#a43c74}
+:root .app-shell .material-gallery .material-format-icon[data-file-format="video"]{--type-ink:#5945a3}
+:root .app-shell .material-gallery .material-format-icon[data-file-format="audio"]{--type-ink:#0f766e}
+:root .app-shell .material-gallery .material-format-icon[data-file-format="archive"]{--type-ink:#895c17}
+:root .app-shell .material-gallery .material-format-icon[data-file-format="link"]{--type-ink:#2563a6}
 .material-gallery .materials-v3-row>input[type=checkbox]{position:absolute;top:30px;left:7px;z-index:2}
 :root .app-shell .material-gallery .materials-v3-row-actions {
   position:absolute;inset:6px 6px auto auto;z-index:5;width:auto;margin:0;padding:2px;background:var(--surface);border-radius:6px;
@@ -59,6 +101,16 @@
 @media(hover:hover) and (pointer:fine){.material-gallery>li:not(:hover):not(:focus-within) .materials-v3-row-actions{opacity:0;pointer-events:none}.material-gallery>li:is(:hover,:focus-within) .materials-v3-row-actions{opacity:1;pointer-events:auto}}
 .material-reader .reader-window{width:calc(100vw - 16px);height:calc(100dvh - 16px);max-width:none;}
 .material-reader.reader-full .reader-window{width:100vw;height:100dvh;}
+.material-family-card .gallery-thumb .material-cover{width:94%;height:94%;margin:auto;border-radius:4px;box-shadow:3px 3px 0 var(--border),6px 6px 0 var(--bg-subtle)}
+.material-family-toggle{display:inline-flex;align-items:center;gap:4px;background:transparent;color:var(--accent-text);border:0;padding:4px 0;font:inherit;font-size:.75rem;cursor:pointer}
+.material-family-versions{display:grid;gap:5px;padding:7px;border-top:1px solid var(--border);min-width:0}
+.material-family-version,.material-family-member{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}
+.material-family-version>button:first-child{flex:1 1 100%;text-align:left;overflow-wrap:anywhere;white-space:normal;min-width:0}
+.material-family-version small,.material-family-member small{display:block;color:var(--text-muted);font-size:.73rem}
+.material-family-manager{display:grid;gap:10px;width:min(760px,88vw);max-width:100%;max-height:76vh;overflow:auto;padding:12px}
+.material-family-manager section{display:grid;gap:6px;border:1px solid var(--border);border-radius:8px;padding:10px}
+.material-family-member>div,.material-family-member>span,.material-family-member>h2,.material-family-member>strong{flex:1;min-width:0;overflow-wrap:anywhere}
+
 .material-reader .reader-body{padding:0;container-type:size}
 .material-reader .reader-body .preview-frame{height:calc(100cqh - 44px);min-height:0;max-height:none}
 .material-reader .reader-body .preview-image{width:100%;height:calc(100cqh - 32px);max-height:none}

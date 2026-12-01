@@ -4,6 +4,7 @@ import { describeError } from '../../lib/errors';
 import { permanentlyDeleteNotebookItem } from '../../lib/notebookPurge';
 import { registerEditor, notifyDraftChange } from '../../lib/draftGuard';
 import { linkifyEventPaste, linkifyEventSummaryHtml } from '../../lib/eventSummaryLinks';
+import { activateNoteLink } from '../../lib/noteHtml';
 import type { TreeView } from '../../lib/types';
 import type { EventEntry } from './NotebookV3';
 
@@ -146,7 +147,7 @@ export function NotebookEventEditor({
           onClick={e=>{
             const target=e.target;
             const link=target instanceof Element?target.closest('a[href]'):null;
-            if(link){e.preventDefault();window.open((link as HTMLAnchorElement).href,'_blank','noopener,noreferrer');}
+            if(link&&activateNoteLink(link)){e.preventDefault();e.stopPropagation();}
           }}
           onPaste={e=>{e.preventDefault();pasteSummary(e.clipboardData);}}/>
       </div>

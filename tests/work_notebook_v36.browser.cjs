@@ -39,6 +39,16 @@ const wait=async(fn,label)=>{
     page.on('pageerror',e=>errors.push(e.message));
     page.on('request',r=>{if(r.method()!=='GET')writes.push(r.method()+' '+r.url());});
     await page.goto(base+path+'?view=timeline');
+    const current=await api(ctx,'notebook-v36-events',{id:target.id,source:target.id});
+    const currentButton=page.getByRole('button',{name:'L1 Only',exact:true});
+    await currentButton.waitFor();
+    assert.equal(await currentButton.getAttribute('aria-pressed'),'true');
+    await wait(async()=>JSON.stringify(await page.locator('.kbw-journal-row').evaluateAll(rows=>rows.map(r=>r.dataset.eventId)))===JSON.stringify(current.items.map(i=>i.eventId)),'current-level Events');
+    await page.getByRole('button',{name:'+ Workstreams',exact:true}).click();
+    const workstreams=await api(ctx,'notebook-v36-events',{id:target.id,scope:'workstreams'});
+    await wait(async()=>JSON.stringify(await page.locator('.kbw-journal-row').evaluateAll(rows=>rows.map(r=>r.dataset.eventId)))===JSON.stringify(workstreams.items.map(i=>i.eventId)),'workstream Events');
+    await page.getByRole('button',{name:'+ All Tasks',exact:true}).click();
+    await wait(async()=>JSON.stringify(await page.locator('.kbw-journal-row').evaluateAll(rows=>rows.map(r=>r.dataset.eventId)))===JSON.stringify(timeline.items.map(i=>i.eventId)),'aggregate Events');
     const timelineRow=page.locator('.kbw-journal-row').filter({has:page.locator('button')}).first();
     await timelineRow.waitFor({timeout:18000});
     assert.equal(await page.locator('.kbw-journal-composer').count(),0,'Timeline must not automatically open Event detail');
@@ -63,6 +73,19 @@ const wait=async(fn,label)=>{
     assert.equal(await page.getByRole('button',{name:'Add Page',exact:true}).count(),0);
     await page.locator('.kbw-journal-editor-body .note-editor').waitFor({timeout:15000});
     assert.equal(await page.locator('.kbw-journal-editor-body .note-editor').count(),1);
+    assert.ok(await page.getByLabel('Event Date',{exact:true}).isVisible(),'Event Date must be always visible');
+    assert.ok(await page.getByLabel('Type',{exact:true}).isVisible(),'Event Type must be always visible');
+    assert.equal(await page.locator('.kbw-journal-fields input[type=time]').count(),0,'No optional time input');
+    assert.equal(await page.locator('.kbw-journal-fields').getByLabel('Timezone',{exact:true}).count(),0);
+    const toolbar=page.locator('.event-formatting [role=toolbar]').first();
+    await toolbar.waitFor({state:'visible'});
+    const editorBox=await page.locator('.kbw-journal-editor-body .note-editor').boundingBox();
+    const bodyBox=await page.locator('.kbw-journal-editor-body').boundingBox();
+    assert.ok(editorBox&&bodyBox&&editorBox.width>=bodyBox.width-4,'Event editor should fill the available width');
+    assert.ok(editorBox.height>=350,'Event body must be generously sized');
+    assert.equal(await page.locator('textarea[aria-label="Event title"]').count(),1,'Glass title uses wrapping text area');
+    const references=page.locator('.kbw-journal-references');
+    if(!await references.evaluate(el=>el.open))await references.locator('summary').click();
     await page.getByRole('button',{name:/^Link Pages/}).click();
     await page.locator('.kbw-journal-picker-panel').waitFor();
     if(refs.items.length)assert.ok(await page.locator('.kbw-journal-tree-item').count()>=1);
@@ -86,6 +109,15 @@ const wait=async(fn,label)=>{
       await page.locator('.kbw-journal-empty').waitFor();
       assert.equal(await page.getByRole('button',{name:'New Event',exact:true}).count(),1);
       assert.equal(await page.locator('.kbw-journal-sidebar,.kbw-journal-canvas').count(),0,'Empty timeline must not display blank panels');
+      const notebook=await page.locator('.notebook-v3').boundingBox();
+      const heading=await page.locator('.notebook-section-heading').boundingBox();
+      const button=await page.locator('.kbw-journal-new').boundingBox();
+      const scopeBox=await page.locator('.kbw-journal-scope').boundingBox();
+      assert.ok(notebook&&heading&&button&&scopeBox);
+      assert.ok(heading.y-notebook.y<=5,'Section tabs must be top-aligned');
+      assert.ok(heading.height<=70,'Section header must not stretch in empty state');
+      assert.ok(button.y-(heading.y+heading.height)<=30,'New Event must be top-aligned');
+      assert.ok(scopeBox.y-(heading.y+heading.height)<=90,'Timeline scope must be top-aligned');
     }
     assert.deepEqual(errors,[],'runtime errors at '+width);
     assert.deepEqual(writes,[],'readonly navigation issued a write');
@@ -93,6 +125,25 @@ const wait=async(fn,label)=>{
     await ctx.close();
   }
   if(readonly){
+    const ctx=await browser.newContext({viewport:{width:1440,height:900}});
+    const page=await ctx.newPage();
+    for(const depth of [2,3]){
+      const n=tree.nodes.find(n=>n.depth===depth&&((depth===2&&['workstream','campaign'].includes(n.kind))||(depth===3&&['task','action'].includes(n.kind))));
+      if(!n)continue;
+      await page.goto(base+'/app/n/'+encodeURIComponent(n.id)+'/notes?view=timeline');
+      await page.getByRole('button',{name:'New Event',exact:true}).waitFor();
+      const current=await api(ctx,'notebook-v36-events',{id:n.id,scope:'current'});
+      await wait(async()=>JSON.stringify(await page.locator('.kbw-journal-row').evaluateAll(rows=>rows.map(r=>r.dataset.eventId)))===JSON.stringify(current.items.map(i=>i.eventId)),'level '+depth+' own Events');
+      assert.equal(await page.locator('.kbw-journal-scope button').count(),depth===2?2:0);
+      if(depth===2){
+        await page.getByRole('button',{name:'+ All Tasks',exact:true}).click();
+        const aggregate=await api(ctx,'notebook-v36-events',{id:n.id,scope:'descendants'});
+        await wait(async()=>JSON.stringify(await page.locator('.kbw-journal-row').evaluateAll(rows=>rows.map(r=>r.dataset.eventId)))===JSON.stringify(aggregate.items.map(i=>i.eventId)),'L2 descendant Events');
+        assert.equal(await page.locator('.kbw-journal-origin').count(),aggregate.items.length);
+      }
+      console.log('PASS L'+depth+' scope controls and exact owner/descendant event IDs');
+    }
+    await ctx.close();
     // Directly exercise existing structured Event links and pinned email cards,
     // without opening a private URL, downloading mail, or launching Windows.
     const requestedTitle=process.env.KB_WORK_QA_NODE_TITLE;
@@ -122,7 +173,14 @@ const wait=async(fn,label)=>{
         const hrefs=await anchor.evaluateAll(items=>items.map(a=>a.getAttribute('href')));
         assert.ok(hrefs.includes(link.attrs.href),'Existing link rendered');
         await anchor.nth(hrefs.indexOf(link.attrs.href)).click();
-        assert.ok(await page.evaluate(expected=>window.__openedNoteLink===expected,link.attrs.href),'Existing link activation failed');
+        const original=new URL(link.attrs.href);
+        const match=/^\/mail\/(?:inbox|sentitems|drafts|deleteditems|archive|junkemail)\/id\/([^/]+)\/?$/i.exec(original.pathname);
+        let expected=link.attrs.href;
+        if(match&&['outlook.cloud.microsoft','outlook.office.com','outlook.office365.com'].includes(original.hostname)&&!original.search&&!original.hash){
+          const id=encodeURIComponent(decodeURIComponent(match[1]));
+          expected=original.origin+'/mail/deeplink/read/'+id+'?ItemID='+id+'&exvsurl=1&viewmodel=ReadMessageItem';
+        }
+        assert.ok(await page.evaluate(expected=>window.__openedNoteLink===expected,expected),'Existing link activation failed');
         await page.locator('.kbw-v35-content [data-kbw-attachment]').filter({hasText:mail.attrs.name}).click();
         const dialog=page.locator('dialog.kbw-note-attachment-dialog');
         await dialog.waitFor();
@@ -148,6 +206,7 @@ const wait=async(fn,label)=>{
   page.on('pageerror',e=>errors.push(e.message));
   page.on('dialog',d=>{prompts++;d.accept(d.type()==='prompt'?'Browser QA event':undefined).catch(()=>{});});
   await page.goto(base+path+'?view=timeline');
+  await page.getByRole('button',{name:'+ All Tasks',exact:true}).click();
   await page.getByRole('button',{name:'New Event',exact:true}).click();
   await page.getByRole('region',{name:'New Event form'}).waitFor();
   await page.getByLabel('Event title',{exact:true}).fill('Browser QA event');

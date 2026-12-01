@@ -57,6 +57,49 @@ class NotesV36(common.V2Base):
         self.assertEqual(v36.event_view({'id':'ws','event':e2['id']},self.db)['pageIds'],[other['id']])
         self.assertEqual(v36.timeline({'id':'init'},self.db)['total'],2)
         self.assertEqual(v36.migrate(self.db),{'ready':True,'reused':0,'newBodies':0,'newEvents':0})
+    def test_hierarchical_timeline_scopes(self):
+        self.init();v36.migrate(self.db)
+        direct=self.create_task(parent='init',title='Direct task')['id']
+        saved={}
+        for owner in ('init','ws','t1','t2','t3',direct):
+            _,body=self.new(owner=owner);body['title']='Event '+owner
+            saved[owner]=self.save(body)
+        def owners(owner,scope,**params):
+            return {x['eventOwnerId'] for x in v36.timeline({'id':owner,'scope':scope,**params},self.db)['items']}
+        self.assertEqual(owners('init','current'),{'init'})
+        self.assertEqual(owners('init','workstreams'),{'init','ws'})
+        self.assertEqual(owners('init','descendants'),set(saved))
+        self.assertEqual(owners('ws','current'),{'ws'})
+        self.assertEqual(owners('ws','descendants'),{'ws','t1','t2','t3'})
+        self.assertEqual(owners('t1','current'),{'t1'})
+        self.assertEqual(owners('ws','descendants',source=direct),set())
+        self.assertEqual(v36.timeline({'id':'init','scope':'descendants','limit':1},self.db)['total'],6)
+        self.assert_rejected(lambda:v36.timeline({'id':'t1','scope':'descendants'},self.db),code='notebook_timeline_scope')
+        e=saved['t1'];v36.event_lifecycle({'action':'notebook-v36-event-archive',**self.change(e)},self.db)
+        self.assertEqual(owners('ws','descendants',archived='1'),{'t1'})
+        self.assertEqual(owners('init','workstreams',archived='1'),set())
+    def test_status_changes_are_real_owned_events(self):
+        import work_hub_nodes as nodes
+        import work_hub_store as store
+        self.init();v36.migrate(self.db)
+        nodes.node_update({'id':'t1','baseRevision':self.rev('t1'),'changes':{'status':'In Progress'}},self.db)
+        nodes.node_update({'id':'t1','baseRevision':self.rev('t1'),'changes':{'status':'In Progress'}},self.db)
+        nodes.node_update({'id':'ws','baseRevision':self.rev('ws'),'changes':{'status':'Blocked'}},self.db)
+        items=v36.timeline({'id':'t1','scope':'current','tag':'tasks'},self.db)['items']
+        self.assertEqual(len(items),1)
+        self.assertEqual(items[0]['statusChange']['new_status'],'In Progress')
+        event=v36.event_view({'id':'t1','event':items[0]['eventId']},self.db)
+        self.assertEqual(event['tags'],['tasks'])
+        self.assertIn('In Progress',event['body']['html'])
+        self.assertEqual(event['taskIds'],['t1'])
+        self.assertEqual(v36.timeline({'id':'init','scope':'workstreams','tag':'tasks'},self.db)['total'],1)
+        self.assertEqual(v36.timeline({'id':'init','scope':'descendants','tag':'tasks'},self.db)['total'],2)
+        with store.tx(self.db) as con:
+            row=con.execute('SELECT * FROM records WHERE id=?',('t1',)).fetchone()
+            payload=store._serialize(row)
+            payload['status']='Done'
+            store._save_record_tx(con,payload,'agent','test:status')
+        self.assertEqual(v36.timeline({'id':'t1','scope':'current','tag':'tasks'},self.db)['total'],2)
     def test_save_and_revision_guards_and_search(self):
         self.init();ref=self.page();foreign=self.page('camp');v36.migrate(self.db)
         p,b=self.new([ref['id']])

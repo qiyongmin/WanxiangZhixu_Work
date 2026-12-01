@@ -410,6 +410,9 @@ export interface MaterialsView {
   limit?: number;
   offset?: number;
   hasMore?: boolean;
+  familyPaging?: boolean;
+  itemCount?: number;
+  nextOffset?: number;
   legacy?: boolean;
 }
 export interface SummaryHistoryItem {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Icon } from './icons';
 
 type Capture = { id: string; text: string; source: string; title: string };
 function openInbox(): Promise<IDBDatabase> {
@@ -65,7 +66,7 @@ export function FocusInbox() {
     } catch { setError('Could not save. Your draft is still here.'); }
     finally { setSaving(false); }
   }
-  return <><button className="btn btn-ghost" title="Quick Capture" onPointerDown={rememberEditor} onClick={show}>随手记</button>
+  return <><button type="button" className="btn toolbar-action" title="Quick Capture" aria-label="随手记" onPointerDown={rememberEditor} onClick={show}><Icon name="edit"/><span className="toolbar-action-label">随手记</span></button>
     <dialog ref={dialog} onClose={restoreEditor} className="focus-inbox" aria-label="Quick Capture">
       <form onSubmit={e => { e.preventDefault(); void save(); }}>
         <header><strong>Quick Capture</strong><button type="button" className="btn" onClick={() => dialog.current?.close()}>Close</button></header>
