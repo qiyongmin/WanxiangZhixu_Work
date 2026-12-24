@@ -62,6 +62,8 @@ export function NoteEditor({ nodeId, ordinal, draft, titleProblem, unconfirmedWr
   const range = useRef<Range | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [uploading, setUploading] = useState(0);
+  const [selectedImage,setSelectedImage] = useState<HTMLImageElement|null>(null);
+  const draggedImage = useRef<HTMLImageElement|null>(null);
   // A title is a disclosure target. Rename is an explicit, independently
   // accessible action so a tap never changes a saved name accidentally.
   const [renaming, setRenaming] = useState(() => !draft.title.trim());
@@ -75,6 +77,7 @@ export function NoteEditor({ nodeId, ordinal, draft, titleProblem, unconfirmedWr
 
   useLayoutEffect(() => {
     if (editor.current) editor.current.innerHTML = draft.html;
+    setSelectedImage(null);
     // 仅在 sync 变化（初始化或服务端重设）时写入，输入过程中不覆盖光标。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft.sync]);
@@ -186,6 +189,8 @@ export function NoteEditor({ nodeId, ordinal, draft, titleProblem, unconfirmedWr
         image.setAttribute('src', saved.url);
         image.setAttribute('alt', '');
         image.setAttribute('loading', 'lazy');
+        image.setAttribute('data-align','left');
+        image.setAttribute('data-wrap','left');
         insertNode(image);
       } catch (error) {
         const reason = imageErrorMessage(error);
@@ -222,7 +227,16 @@ export function NoteEditor({ nodeId, ordinal, draft, titleProblem, unconfirmedWr
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
     const images = imagesOf(event.dataTransfer?.files);
     event.preventDefault();
-    if (images.length > 0) void addImages(images);
+    if (images.length > 0) {void addImages(images);return;}
+    const image=draggedImage.current;
+    draggedImage.current=null;
+    if (!image || !editor.current?.contains(image)) return;
+    const doc=document as Document & {caretRangeFromPoint?:(x:number,y:number)=>Range|null};
+    const destination=doc.caretRangeFromPoint?.(event.clientX,event.clientY);
+    if (!destination || !editor.current.contains(destination.startContainer) || image.contains(destination.startContainer)) return;
+    destination.collapse(true);
+    destination.insertNode(image);
+    setSelectedImage(image);emit();
   };
 
   const formattingToolbar = (
@@ -332,6 +346,22 @@ export function NoteEditor({ nodeId, ordinal, draft, titleProblem, unconfirmedWr
         {legacy ? <p className="muted">{L3.noteLegacyHint}</p> : null}
         {toolbarTarget === undefined ? formattingToolbar : toolbarTarget ? createPortal(formattingToolbar,toolbarTarget) : null}
 
+        {selectedImage && <div className="note-image-legacy-controls" role="group" aria-label="Selected image actions">
+          <button type="button" className="btn" onClick={()=>{
+            const width=window.prompt('Image width in pixels (40–2400)',selectedImage.getAttribute('width')||String(Math.round(selectedImage.getBoundingClientRect().width)||480));
+            if(width && /^\d{2,4}$/.test(width) && Number(width)>=40 && Number(width)<=2400){selectedImage.setAttribute('width',width);emit();}
+          }}>Resize</button>
+          {['left','center','right'].map(align=><button type="button" className="btn" key={align} onClick={()=>{selectedImage.setAttribute('data-align',align);selectedImage.removeAttribute('data-wrap');emit();}}>{align}</button>)}
+          {['left','right'].map(side=><button type="button" className="btn" key={'wrap-'+side} onClick={()=>{selectedImage.setAttribute('data-align',side);selectedImage.setAttribute('data-wrap',side);emit();}}>Wrap {side}</button>)}
+          <button type="button" className="btn" onClick={()=>{
+            if(!editor.current?.contains(selectedImage))return;
+            const side=selectedImage.getAttribute('data-wrap')==='right'||selectedImage.getAttribute('data-align')==='right'?'right':'left';
+            selectedImage.setAttribute('data-align',side);selectedImage.setAttribute('data-wrap',side);emit();
+            const r=document.createRange();r.setStartAfter(selectedImage);r.collapse(true);
+            editor.current.focus();window.getSelection()?.removeAllRanges();window.getSelection()?.addRange(r);range.current=r.cloneRange();
+          }}>Write beside</button>
+          <button type="button" className="btn" onClick={()=>{selectedImage.removeAttribute('width');emit();}}>Reset size</button>
+        </div>}
         <div
           ref={editor}
           className="note-editor summary-html"
@@ -342,6 +372,7 @@ export function NoteEditor({ nodeId, ordinal, draft, titleProblem, unconfirmedWr
           aria-label={`${L3.noteBody}: ${draft.title}`}
           tabIndex={0}
           onClick={event=>{
+            setSelectedImage(event.target instanceof HTMLImageElement ? event.target : null);
             if(!event.altKey&&activateNoteLink(event.target)){event.preventDefault();event.stopPropagation();}
           }}
           onKeyDown={event=>{
@@ -351,6 +382,8 @@ export function NoteEditor({ nodeId, ordinal, draft, titleProblem, unconfirmedWr
           onBlur={emit}
           onPaste={onPaste}
           onDrop={onDrop}
+          onDragStart={event=>{draggedImage.current=event.target instanceof HTMLImageElement?event.target:null;}}
+          onDragEnd={()=>{draggedImage.current=null;}}
           onDragOver={(event) => event.preventDefault()}
         />
         {uploading > 0 ? (

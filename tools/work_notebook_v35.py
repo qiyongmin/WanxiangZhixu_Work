@@ -165,10 +165,13 @@ def _validate_json(raw):
                 if att.get(key) is not None: _utf(att[key], 300)
             if att.get("align") not in (None,"left","center","right"):
                 _error("Unsupported image alignment")
+            if att.get("wrap") not in (None,"left","right"):
+                _error("Unsupported image text wrapping")
             if att.get("width") is not None:
-                try: width=int(att["width"])
-                except (TypeError,ValueError): _error("Invalid image width")
-                if not 40<=width<=2400: _error("Image width out of bounds")
+                raw_width=att["width"]
+                if not (type(raw_width) is int or (isinstance(raw_width,str) and re.fullmatch(r"[0-9]{2,4}",raw_width))):
+                    _error("Invalid image width")
+                if not 40<=int(raw_width)<=2400: _error("Image width out of bounds")
         if kind == "fileAttachment":
             fid = att.get("fileId")
             ref = att.get("refId")
@@ -221,7 +224,7 @@ def _validate_json(raw):
             allowed_attrs = {
                 "doc": set(), "heading": {"level", "blockId"},
                 "codeBlock": {"language"},
-                "image": {"src", "alt", "title", "caption", "width", "align", "height", "refId"},
+                "image": {"src", "alt", "title", "caption", "width", "align", "height", "refId", "wrap"},
                 "fileAttachment": {"fileId", "refId", "name", "kind", "policy", "pinnedRevision", "mime"},
                 "taskItem": {"checked"}, "orderedList": {"start", "type"},
                 "bulletList": {"type"}, "listItem": set(), "taskList": set(),
@@ -334,7 +337,12 @@ def _render(node):
     if kind == "image":
         src = html.escape(attrs["src"], quote=True)
         alt = html.escape(str(attrs.get("alt", ""))[:160], quote=True)
-        return f'<p><img src="{src}" alt="{alt}" loading="lazy"></p>'
+        width = f' width="{int(attrs["width"])}"' if attrs.get("width") is not None else ""
+        align = attrs.get("align")
+        alignment = f' data-align="{align}"' if align in ("left","center","right") else ""
+        wrap = attrs.get("wrap")
+        wrapping = f' data-wrap="{wrap}"' if wrap in ("left","right") else ""
+        return f'<p><img src="{src}" alt="{alt}" loading="lazy"{width}{alignment}{wrapping}></p>'
     if kind == "fileAttachment":
         label = "Email" if attrs.get("kind") == "email" else "Attachment"
         return "<p><strong>" + label + ": " + html.escape(attrs["name"]) + "</strong></p>"

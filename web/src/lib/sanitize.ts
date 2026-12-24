@@ -12,7 +12,7 @@ export const NOTE_COLOR_CLASSES = [
 ] as const;
 export const ALLOWED_ATTR = ['href', 'target', 'rel', 'src', 'alt', 'loading', 'class',
   'rowspan', 'colspan', 'data-kbw-bg', 'colwidth', 'width', 'height', 'data-kbw-row-height',
-  'data-kbw-border-top', 'data-kbw-border-right', 'data-kbw-border-bottom', 'data-kbw-border-left'];
+  'data-kbw-border-top', 'data-kbw-border-right', 'data-kbw-border-bottom', 'data-kbw-border-left', 'data-align', 'data-wrap'];
 const TABLE_BACKGROUNDS = ['blue', 'green', 'amber', 'rose', 'purple', 'slate'];
 const BORDER_TOKEN = /^(?:(solid|dashed|dotted|double):[123]:(default|accent|red|green|amber|purple)|none)$/;
 const BORDER_ATTRS = ['data-kbw-border-top', 'data-kbw-border-right',
@@ -80,7 +80,7 @@ function configure(): void {
       for (const name of BORDER_ATTRS) node.removeAttribute(name);
       node.removeAttribute('rowspan');
       node.removeAttribute('colspan');
-      node.removeAttribute('width');
+      if (tag !== 'img') node.removeAttribute('width');
       node.removeAttribute('colwidth');
     }
     if (tag === 'tr') {
@@ -95,7 +95,12 @@ function configure(): void {
       node.removeAttribute('height');
       node.removeAttribute('data-kbw-row-height');
     }
+    if (tag !== 'img') {node.removeAttribute('data-align');node.removeAttribute('data-wrap');}
     if (tag === 'img') {
+      const width = node.getAttribute('width');
+      if (width && (!/^[0-9]{2,4}$/.test(width) || Number(width)<40 || Number(width)>2400)) node.removeAttribute('width');
+      if (!['left','center','right'].includes(node.getAttribute('data-align')||'')) node.removeAttribute('data-align');
+      if (!['left','right'].includes(node.getAttribute('data-wrap')||'')) node.removeAttribute('data-wrap');
       const src = node.getAttribute('src') ?? '';
       if (!FILE_SRC.test(src)) node.remove();
       else node.setAttribute('loading', 'lazy');

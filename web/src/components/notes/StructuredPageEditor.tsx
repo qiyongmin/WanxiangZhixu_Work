@@ -6,6 +6,10 @@ import StarterKit from '@tiptap/starter-kit';
 import { TableKit, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
 import { TableMap, CellSelection } from '@tiptap/pm/tables';
 import { Image } from '@tiptap/extension-image';
+import { NodeSelection, TextSelection, Plugin } from '@tiptap/pm/state';
+import { Fragment, Slice } from '@tiptap/pm/model';
+import { dropPoint } from '@tiptap/pm/transform';
+import type { EditorView } from '@tiptap/pm/view';
 import { TaskList } from '@tiptap/extension-task-list';
 import { TaskItem } from '@tiptap/extension-task-item';
 import { Highlight } from '@tiptap/extension-highlight';
@@ -205,16 +209,200 @@ const FileAttachment = Node.create({
   },
 });
 
+export function imageWidth(value: unknown): number | null {
+  const n = typeof value === 'string' && /^\d{2,4}$/.test(value) ? Number(value) : value;
+  return typeof n === 'number' && Number.isInteger(n) && n >= 40 && n <= 2400 ? n : null;
+}
+
+export function moveSelectedImage(editor: Editor, direction: -1 | 1): boolean {
+  const { selection, tr } = editor.state;
+  if (!(selection instanceof NodeSelection) || selection.node.type.name !== 'image') return false;
+  const { $from, node, from } = selection;
+  const index = $from.index(), parent = $from.parent;
+  const sibling = index + direction;
+  if (sibling < 0 || sibling >= parent.childCount) return false;
+  const other = parent.child(sibling);
+  const start = direction < 0 ? from - other.nodeSize : from;
+  const end = direction < 0 ? from + node.nodeSize : from + node.nodeSize + other.nodeSize;
+  const replacement = Fragment.fromArray(direction < 0 ? [node, other] : [other, node]);
+  if (!parent.canReplace(Math.min(index, sibling), Math.max(index, sibling) + 1,replacement)) return false;
+  tr.replaceWith(start, end, replacement);
+  tr.setSelection(NodeSelection.create(tr.doc, direction < 0 ? start : start + other.nodeSize));
+  editor.view.dispatch(tr);
+  return true;
+}
+
+// Keep the image anchored to a document block, but allow text in subsequent
+// paragraphs to occupy the same vertical area. No absolute positioning.
+export function writeBesideImage(editor: Editor): boolean {
+  const { selection, tr, schema } = editor.state;
+  if (!(selection instanceof NodeSelection) || selection.node.type.name !== 'image') return false;
+  const { $from, node, to } = selection;
+  const side = node.attrs.wrap === 'right' || node.attrs.align === 'right' ? 'right' : 'left';
+  const index = $from.index()+1;
+  if (index >= $from.parent.childCount || $from.parent.child(index).type.name !== 'paragraph') {
+    const paragraph = schema.nodes.paragraph!.create();
+    if (!$from.parent.canReplaceWith(index,index,paragraph.type)) return false;
+    tr.insert(to,paragraph);
+  }
+  // Existing full-row pictures can become writable beside the image in one action.
+  tr.setNodeMarkup(selection.from,undefined,{...node.attrs,align:side,wrap:side});
+  tr.setSelection(TextSelection.create(tr.doc,to+1));
+  editor.view.dispatch(tr);
+  editor.view.focus();
+  return true;
+}
+
+// Internal image dragging is a move of a stable reference, never a clipboard copy.
+// Track the source independently of the current selection and browser copy modifiers.
+const imageDrags = new WeakMap<EditorView,string>();
+export function moveImageToPosition(view: EditorView, refId: string, destination: number): boolean {
+  const {doc,tr} = view.state;
+  let source = -1;
+  doc.descendants((node,pos)=>{if(node.type.name==='image' && node.attrs.refId===refId) source=pos;});
+  const image = source>=0 ? doc.nodeAt(source) : null;
+  if (!image || destination<0 || destination>doc.content.size) return false;
+  const slice = new Slice(Fragment.from(image),0,0);
+  const target = dropPoint(doc,destination,slice);
+  if (target===null || (target>=source && target<=source+image.nodeSize)) return false;
+  // One transaction: delete the exact original, then insert the same node at the mapped location.
+  tr.delete(source,source+image.nodeSize);
+  const mapped = dropPoint(tr.doc,tr.mapping.map(target),slice);
+  if (mapped===null) return false;
+  const $target=tr.doc.resolve(mapped);
+  if ($target.textOffset || !$target.parent.canReplaceWith($target.index(),$target.index(),image.type,image.marks)) return false;
+  tr.insert(mapped,image);
+  if (tr.doc.eq(doc)) return false;
+  tr.setSelection(NodeSelection.create(tr.doc,mapped));
+  view.dispatch(tr.setMeta('uiEvent','drop'));
+  view.focus();
+  return true;
+}
+
 const ResizableImage = Image.extend({
+  addProseMirrorPlugins() {
+    return [new Plugin({props:{handleDOMEvents:{
+      dragover(view,event){
+        if (!imageDrags.has(view)) return false;
+        event.preventDefault();
+        if(event.dataTransfer) event.dataTransfer.dropEffect='move';
+        return true;
+      },
+      drop(view,event){
+        const refId=imageDrags.get(view);
+        if(!refId) return false;
+        // Consume even invalid/self drops: never fall back to HTML insertion.
+        event.preventDefault();
+        imageDrags.delete(view);view.dragging=null;
+        const target=view.posAtCoords({left:event.clientX,top:event.clientY});
+        if(target) moveImageToPosition(view,refId,target.pos);
+        return true;
+      },
+      dragend(view){imageDrags.delete(view);return false;},
+    }}})];
+  },
+  addNodeView() {
+    return ({node, getPos, editor}) => {
+      let current = node;
+      const dom = document.createElement('div');
+      dom.className = 'kbw-note-image';
+      dom.title = 'Drag picture to move it. Select for layout and resize.';
+      dom.contentEditable = 'false';
+      const frame = document.createElement('span');
+      frame.className = 'kbw-note-image-frame';
+      const img = document.createElement('img');
+      img.draggable = true;
+      const handle = document.createElement('button');
+      handle.type = 'button';
+      handle.className = 'kbw-note-image-resize';
+      handle.title = 'Drag to resize proportionally';
+      handle.setAttribute('aria-label', 'Drag to resize image');
+      handle.tabIndex = -1;
+      frame.append(img, handle); dom.append(frame);
+      const sync = () => {
+        for (const key of ['src','alt','title'] as const) {
+          const value = current.attrs[key];
+          if (typeof value === 'string') img.setAttribute(key,value); else img.removeAttribute(key);
+        }
+        const wrap = ['left','right'].includes(current.attrs.wrap) ? current.attrs.wrap : null;
+        dom.dataset.align = wrap || (['left','right'].includes(current.attrs.align) ? current.attrs.align : 'center');
+        if (wrap) dom.dataset.wrap = wrap; else delete dom.dataset.wrap;
+        const width = imageWidth(current.attrs.width);
+        if (width) img.setAttribute('width',String(width)); else img.removeAttribute('width');
+        img.style.removeProperty('width');
+      };
+      sync();
+      let cancel: (()=>void) | null = null;
+      const select = () => {
+        const pos = getPos();
+        if (typeof pos === 'number') editor.commands.setNodeSelection(pos);
+      };
+      img.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();select();});
+      dom.addEventListener('dragstart',event=>{
+        if (!editor.isEditable || !current.attrs.refId || event.target===handle) return;
+        imageDrags.set(editor.view,current.attrs.refId);
+        select();
+      });
+      dom.addEventListener('dragend',()=>imageDrags.delete(editor.view));
+      handle.addEventListener('pointerdown',event=>{
+        if (event.button !== 0 || !editor.isEditable) return;
+        event.preventDefault(); event.stopPropagation(); cancel?.(); select();
+        const initial = img.getBoundingClientRect().width;
+        if (!initial) return;
+        const x = event.clientX, pointerId = event.pointerId;
+        const parent = dom.parentElement;
+        const style = parent ? getComputedStyle(parent) : null;
+        const available = parent?.clientWidth ? parent.clientWidth -
+          (parseFloat(style?.paddingLeft || '0') || 0) -
+          (parseFloat(style?.paddingRight || '0') || 0) : 2400;
+        const max = Math.min(2400,Math.max(40,Math.floor(available*(dom.dataset.wrap ? .65 : 1))));
+        let width = Math.max(40,Math.min(max,Math.round(initial)));
+        const move = (e: PointerEvent) => {
+          if (e.pointerId !== pointerId) return;
+          const factor = dom.dataset.align === 'center' ? 2 : dom.dataset.align === 'right' ? -1 : 1;
+          width = Math.max(40,Math.min(max,Math.round(initial + (e.clientX-x)*factor)));
+          img.style.width = width+'px';
+        };
+        const finish = (e: PointerEvent) => {
+          if (e.pointerId !== pointerId) return;
+          cancel?.();
+          if (e.type !== 'pointerup' || Math.abs(e.clientX-x)<2) return;
+          const pos = getPos();
+          if (typeof pos === 'number' && editor.state.doc.nodeAt(pos)?.attrs.refId === current.attrs.refId)
+            editor.chain().setNodeSelection(pos).updateAttributes('image',{width,height:null}).run();
+        };
+        const cleanup = () => {
+          window.removeEventListener('pointermove',move);
+          window.removeEventListener('pointerup',finish);
+          window.removeEventListener('pointercancel',finish);
+          img.style.removeProperty('width'); cancel = null;
+        };
+        cancel = cleanup;
+        window.addEventListener('pointermove',move);
+        window.addEventListener('pointerup',finish);
+        window.addEventListener('pointercancel',finish);
+      });
+      return {dom, update(updated) {
+        if (updated.type !== current.type) return false;
+        current = updated; sync(); return true;
+      }, selectNode(){dom.classList.add('ProseMirror-selectednode');},
+      deselectNode(){dom.classList.remove('ProseMirror-selectednode');},
+      stopEvent(event){return event.target === handle;},
+      ignoreMutation(){return true;}, destroy(){cancel?.();}};
+    };
+  },
   addAttributes() {
     return {
       ...this.parent?.(),
       refId: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute('data-kbw-ref'),
         renderHTML: (attrs: Record<string, unknown>) => attrs.refId ? { 'data-kbw-ref': String(attrs.refId) } : {} },
-      width: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute('width'),
-        renderHTML: (attrs: Record<string, unknown>) => attrs.width ? { width: String(attrs.width) } : {} },
-      align: { default: 'center', parseHTML: (el: HTMLElement) => el.getAttribute('data-align'),
+      width: { default: null, parseHTML: (el: HTMLElement) => imageWidth(el.getAttribute('width')),
+        renderHTML: (attrs: Record<string, unknown>) => imageWidth(attrs.width) ? { width: String(attrs.width) } : {} },
+      align: { default: 'center', parseHTML: (el: HTMLElement) => ['left','right'].includes(el.getAttribute('data-align') || '') ? el.getAttribute('data-align') : 'center',
         renderHTML: (attrs: Record<string, unknown>) => ({ 'data-align': String(attrs.align || 'center') }) },
+      wrap: { default: null,
+        parseHTML: (el: HTMLElement) => ['left','right'].includes(el.getAttribute('data-wrap')||'') ? el.getAttribute('data-wrap') : null,
+        renderHTML: (attrs: Record<string, unknown>) => ['left','right'].includes(String(attrs.wrap)) ? {'data-wrap':String(attrs.wrap)} : {} },
       caption: { default: '', parseHTML: (el: HTMLElement) => el.getAttribute('data-caption'),
         renderHTML: (attrs: Record<string, unknown>) => attrs.caption ? { 'data-caption': String(attrs.caption) } : {} },
     };
@@ -392,7 +580,7 @@ export function safeStructuredPaste(raw: string): string {
       'blockquote','ul','ol','li','table','thead','tbody','tr','th','td','pre','code','img','hr','span'],
     ALLOWED_ATTR: ['href','src','alt','title','rowspan','colspan','data-kbw-bg',
       ...BORDER_SIDES.map(side=>'data-kbw-border-'+side),
-      'height','data-kbw-row-height','width','colwidth'],
+      'height','data-kbw-row-height','width','colwidth','data-align','data-wrap'],
     FORBID_TAGS: ['script','style','iframe','object','embed','svg','form'],
     // DOMPurify blocks new data-kbw-border-* attrs when false; prune unknown data-* below.
     ALLOW_DATA_ATTR: true,
@@ -408,10 +596,12 @@ export function safeStructuredPaste(raw: string): string {
   });
   template.content.querySelectorAll('*').forEach(element => {
     for(const attr of Array.from(element.attributes)){
-      if(attr.name.startsWith('data-') && !['data-kbw-bg','data-kbw-row-height',
+      if(attr.name.startsWith('data-') && !['data-kbw-bg','data-kbw-row-height','data-align','data-wrap',
         ...BORDER_SIDES.map(side=>'data-kbw-border-'+side)].includes(attr.name))
         element.removeAttribute(attr.name);
     }
+    if(element.tagName.toLowerCase()!=='img' || !['left','center','right'].includes(element.getAttribute('data-align')||'')) element.removeAttribute('data-align');
+    if(element.tagName.toLowerCase()!=='img' || !['left','right'].includes(element.getAttribute('data-wrap')||'')) element.removeAttribute('data-wrap');
     if(element.tagName.toLowerCase()!=='tr')
       element.removeAttribute('data-kbw-row-height');
     if(!['td','th'].includes(element.tagName.toLowerCase()))
@@ -444,6 +634,8 @@ export function safeStructuredPaste(raw: string): string {
   });
   template.content.querySelectorAll('img').forEach(img => {
     if (!/^\/api\/file-hub\/file\?id=file_[0-9a-f]{32}&mode=inline$/.test(img.getAttribute('src') || '')) img.remove();
+    if (!imageWidth(img.getAttribute('width'))) img.removeAttribute('width');
+    img.removeAttribute('height');
   });
   template.content.querySelectorAll('a').forEach(a => {
     const href = a.getAttribute('href') || '';
@@ -481,6 +673,7 @@ export function StructuredPageEditor({
   const [slashOpen, setSlashOpen] = useState(false);
   const [bubble, setBubble] = useState<{x:number;y:number}|null>(null);
   const [selectedImage, setSelectedImage] = useState(false);
+  const [selectedImageWrap,setSelectedImageWrap] = useState<string|null>(null);
   const [pagePickerOpen, setPagePickerOpen] = useState(false);
   const [pageOptions,setPageOptions] = useState<{id:string;ownerId:string;sectionId:string;title:string;path?:{id:string;title:string}[]}[]>([]);
   const [pageSearch,setPageSearch]=useState('');
@@ -493,6 +686,7 @@ export function StructuredPageEditor({
   const attachmentRequest=useRef(0);
   const closeAttachment=()=>{attachmentRequest.current++;setOpenAttachment(null);setMailPreview(null);};
   const imgInput = useRef<HTMLInputElement>(null);
+  const replaceImageRef = useRef<string|null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   // Remember the Page cursor before the native file picker removes focus.
   const attachmentInsertPos = useRef<number | null>(null);
@@ -542,12 +736,18 @@ export function StructuredPageEditor({
       setTableActive(instance.isActive('table'));
       changeRef.current(instance.getJSON());
     },
+    onTransaction: ({editor:instance})=>{
+      const sel=instance.state.selection;
+      const image=sel instanceof NodeSelection && sel.node.type.name==='image';
+      setSelectedImage(image);
+      setSelectedImageWrap(image && ['left','right'].includes(sel.node.attrs.wrap) ? sel.node.attrs.wrap : null);
+    },
     onSelectionUpdate: ({editor:instance})=>{
-      setSelectedImage(instance.isActive('image'));
+      setSelectedImage(instance.state.selection instanceof NodeSelection && instance.state.selection.node.type.name==='image');
       setTableActive(instance.isActive('table'));
       if(!instance.isActive('table'))setTableMenu(null);
       const selected=instance.state.selection;
-      if(selected.empty){setBubble(null);return;}
+      if(selected.empty || selected instanceof NodeSelection){setBubble(null);return;}
       const box=window.getSelection()?.rangeCount?window.getSelection()!.getRangeAt(0).getBoundingClientRect():null;
       const holder=instance.view.dom.parentElement?.getBoundingClientRect();
       if(!box||!holder){setBubble(null);return;}
@@ -602,16 +802,26 @@ export function StructuredPageEditor({
   },[editor,editorReady,targetBlockId]);
   const images = async (selected: File[]) => {
     if (!editor) return;
+    const replacement = replaceImageRef.current; replaceImageRef.current = null;
     setBusy(true);setError('');
     for (const file of selected) {
       const problem = checkImage(file);
       if (problem) { setError(problem.message); continue; }
       try {
         const saved = await uploadNoteImage(nodeId,file);
-        if(editor.isActive('image'))editor.chain().focus().updateAttributes('image',{
-          src:saved.url,alt:file.name,
-        }).run();
-        else editor.chain().focus().setImage({src:saved.url,alt:file.name}).run();
+        let target: number | null = null;
+        if (replacement && selected.length===1) editor.state.doc.descendants((node,pos)=>{
+          if(node.type.name==='image' && node.attrs.refId===replacement) target=pos;
+        });
+        if (target!==null) editor.chain().focus().setNodeSelection(target).updateAttributes('image',{src:saved.url,alt:file.name.slice(0,160)}).run();
+        else {
+          const selection = editor.state.selection;
+          const image = {type:'image',attrs:{src:saved.url,alt:file.name.slice(0,160),refId:newId('ref_'),align:'left',wrap:'left'}};
+          // Inserting is not replacing: preserve selected attachments and other atomic blocks.
+          if (selection instanceof NodeSelection)
+            editor.chain().focus().insertContentAt(selection.to,image).run();
+          else editor.chain().focus().insertContent(image).run();
+        }
       } catch (e) {setError(e instanceof Error?e.message:'Image upload failed');}
     }
     setBusy(false);
@@ -704,6 +914,7 @@ export function StructuredPageEditor({
         event.preventDefault();
         const imageFiles = all.filter(f=>f.type.startsWith('image/'));
         const otherFiles = all.filter(f=>!f.type.startsWith('image/'));
+        replaceImageRef.current=null;
         if (imageFiles.length) void images(imageFiles);
         if (otherFiles.length) void addNewFiles(otherFiles);
       } else if (event.clipboardData?.getData('text/html')) {
@@ -712,8 +923,19 @@ export function StructuredPageEditor({
         editor.chain().focus().insertContent(safe).run();
       }
     };
+    const drop = (event: DragEvent) => {
+      // A browser may expose the dragged <img> as a file; never upload an internal move.
+      if (imageDrags.has(editor.view)) return;
+      const files = Array.from(event.dataTransfer?.files || []).filter(file=>file.type.startsWith('image/'));
+      if (!files.length) return; // Other native ProseMirror drags.
+      event.preventDefault();event.stopPropagation();
+      const position = editor.view.posAtCoords({left:event.clientX,top:event.clientY});
+      if(position) editor.commands.setTextSelection(position.pos);
+      replaceImageRef.current=null;void images(files);
+    };
     target.addEventListener('paste',paste,true);
-    return ()=>target.removeEventListener('paste',paste,true);
+    target.addEventListener('drop',drop,true);
+    return ()=>{target.removeEventListener('paste',paste,true);target.removeEventListener('drop',drop,true);};
     // Editor is stable for this mounted Page; callback closures do not need rerender.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[editor,editorReady]);
@@ -1004,7 +1226,7 @@ export function StructuredPageEditor({
     {menuOpen?<div className="kbw-v35-insert-menu" role="group" aria-label="Insert options">
       {actions.slice(4).map(item=><button key={item.label} type="button" onMouseDown={e=>e.preventDefault()}
         onClick={()=>{item.run();setMenuOpen(false);}}>{item.label}</button>)}
-      <button type="button" onClick={()=>imgInput.current?.click()}>Insert Picture</button>
+      <button type="button" onClick={()=>{replaceImageRef.current=null;imgInput.current?.click();}}>Insert Picture</button>
       <button type="button" onMouseDown={e=>e.preventDefault()} onClick={openAttachmentChooser}>Upload Attachment</button>
       <button type="button" onClick={()=>void attachExisting()}>Attach Existing</button>
       <button type="button" onClick={()=>void attachPageOptions()}>Link Another Page</button>
@@ -1097,19 +1319,30 @@ export function StructuredPageEditor({
       <span>Insert using /</span>
       <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>insertFromSlash(()=>editor?.chain().focus().toggleTaskList().run())}>☑ Checklist</button>
       <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>insertFromSlash(()=>editor?.chain().focus().insertTable({rows:3,cols:3,withHeaderRow:true}).run())}>▤ Table</button>
-      <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>insertFromSlash(()=>imgInput.current?.click())}>▣ Picture</button>
+      <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>insertFromSlash(()=>{replaceImageRef.current=null;imgInput.current?.click();})}>▣ Picture</button>
       <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>insertFromSlash(openAttachmentChooser)}>▦ File</button>
       <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>insertFromSlash(()=>void attachPageOptions())}>↗ Link Page</button>
     </div>:null}
     {selectedImage?<div className="kbw-v35-image-controls" role="group" aria-label="Selected image actions">
       <button type="button" onClick={()=>{
-        const width=window.prompt('Image width in pixels (40–2400)','480');
+        const width=window.prompt('Image width in pixels (40–2400)',String(editor?.getAttributes('image').width || 480));
         if(width&&/^\d+$/.test(width)&&Number(width)>=40&&Number(width)<=2400)
-          editor?.chain().focus().updateAttributes('image',{width:Number(width)}).run();
+          editor?.chain().focus().updateAttributes('image',{width:Number(width),height:null}).run();
       }}>Resize</button>
-      {(['left','center','right'] as const).map(align=><button key={align} type="button"
-        onClick={()=>editor?.chain().focus().updateAttributes('image',{align}).run()}>{align}</button>)}
-      <button type="button" onClick={()=>imgInput.current?.click()}>Replace</button>
+      <span className="kbw-image-layout-label">Own row</span>
+      {(['left','center','right'] as const).map(align=><button key={align} type="button" title={'Independent block · '+align}
+        onMouseDown={e=>e.preventDefault()} onClick={()=>editor?.chain().focus().updateAttributes('image',{align,wrap:null}).run()}>{align}</button>)}
+      <span className="kbw-image-layout-label">Wrap text</span>
+      {(['left','right'] as const).map(side=><button key={side} type="button" aria-pressed={selectedImageWrap===side}
+        title={'Float image '+side+' and let text flow around it'} onMouseDown={e=>e.preventDefault()}
+        onClick={()=>editor?.chain().focus().updateAttributes('image',{align:side,wrap:side}).run()}>Wrap {side}</button>)}
+      <button type="button" title="Enable text wrapping and place the cursor beside this image"
+        onMouseDown={e=>e.preventDefault()} onClick={()=>editor&&writeBesideImage(editor)}>Write beside</button>
+      <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>editor?.chain().focus().updateAttributes('image',{width:null,height:null}).run()}>Reset size</button>
+      <span className="kbw-image-layout-label">Drag to move</span>
+      <button type="button" title="Move image up" onMouseDown={e=>e.preventDefault()} onClick={()=>editor&&moveSelectedImage(editor,-1)}>↑</button>
+      <button type="button" title="Move image down" onMouseDown={e=>e.preventDefault()} onClick={()=>editor&&moveSelectedImage(editor,1)}>↓</button>
+      <button type="button" onClick={()=>{replaceImageRef.current=editor?.getAttributes('image').refId||null;imgInput.current?.click();}}>Replace</button>
       <button type="button" onClick={()=>{
         const caption=window.prompt('Image description / caption','');
         if(caption!==null)editor?.chain().focus().updateAttributes('image',{caption}).run();

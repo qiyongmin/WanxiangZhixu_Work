@@ -113,8 +113,14 @@ class _Sanitizer(HTMLParser):
             src = attrs.get("src") or ""
             if not FILE_SRC.fullmatch(src):
                 return
-            self.out.append('<img src="%s" alt="%s" loading="lazy">'
-                            % (_esc_attr(src), _esc_attr(_clean_alt(attrs.get("alt")))))
+            width = attrs.get("width") or ""
+            align = attrs.get("data-align")
+            size = ' width="%s"' % int(width) if re.fullmatch(r"[0-9]{2,4}",width) and 40<=int(width)<=2400 else ""
+            alignment = ' data-align="%s"' % align if align in ("left","center","right") else ""
+            wrap = attrs.get("data-wrap")
+            wrapping = ' data-wrap="%s"' % wrap if wrap in ("left","right") else ""
+            self.out.append('<img src="%s" alt="%s" loading="lazy"%s%s%s>'
+                            % (_esc_attr(src), _esc_attr(_clean_alt(attrs.get("alt"))), size, alignment, wrapping))
             return
         elif tag in VOID_TAGS:
             self.out.append("<%s>" % tag)

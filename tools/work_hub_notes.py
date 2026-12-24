@@ -44,7 +44,7 @@ class _SafeNotesParser(HTMLParser):
         if tag not in VOID_TAGS:self.depth += 1
         if self.depth > 120:
             raise ValueError("Working Note nesting too deep")
-        valid = {"a": {"href","target","rel"}, "img": {"src","alt","loading"},
+        valid = {"a": {"href","target","rel"}, "img": {"src","alt","loading","width","data-align","data-wrap"},
                  "span": {"class"}, "td": {"colspan","rowspan","data-kbw-bg","width","colwidth"} | TABLE_BORDER_ATTRS,
                  "th": {"colspan","rowspan","data-kbw-bg","width","colwidth"} | TABLE_BORDER_ATTRS,
                  "tr": {"height","data-kbw-row-height"}}.get(tag, set())
@@ -97,6 +97,12 @@ class _SafeNotesParser(HTMLParser):
                 raise ValueError("Working Note images must reference canonical File Hub IDs")
             if len(attrs.get("alt","")) > 160 or attrs.get("loading") not in (None,"lazy"):
                 raise ValueError("Invalid image attributes")
+            if "width" in attrs and (not re.fullmatch(r"[0-9]{2,4}",attrs["width"] or "") or not 40 <= int(attrs["width"]) <= 2400):
+                raise ValueError("Invalid image width")
+            if "data-align" in attrs and attrs["data-align"] not in ("left","center","right"):
+                raise ValueError("Invalid image alignment")
+            if "data-wrap" in attrs and attrs["data-wrap"] not in ("left","right"):
+                raise ValueError("Invalid image text wrapping")
 
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)

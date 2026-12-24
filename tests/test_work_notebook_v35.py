@@ -425,11 +425,17 @@ class NotesV35(common.V2Base):
                 file_hub.link(fid,'workstream','ws',relation='note-image')
                 image={'type':'image','attrs':{'refId':'ref_image12345678',
                     'src':'/api/file-hub/file?id='+fid+'&mode=inline',
-                    'alt':'Diagram','align':'center','width':360}}
+                    'alt':'Diagram','align':'left','width':360,'wrap':'left'}}
                 content=doc();content['content'].append(image)
                 done=v35.document_save({'pageId':page['id'],'baseRevision':1,
                     'title':page['title'],'json':content},path=self.db)
                 self.assertEqual(done['page']['revision'],2)
+                self.assertIn('width="360" data-align="left" data-wrap="left"',done['page']['html'])
+                bad_image={'type':'image','attrs':{**image['attrs'],'wrap':'absolute'}}
+                invalid=doc();invalid['content'].append(bad_image)
+                self.assert_rejected(lambda:v35.document_save({
+                    'pageId':page['id'],'baseRevision':2,'title':page['title'],
+                    'json':invalid},path=self.db))
                 refs=query(self.db,'SELECT * FROM work_note_v35_refs WHERE page_id=?',page['id'])
                 self.assertEqual(len(refs),1)
                 self.assertEqual(refs[0]['kind'],'image')

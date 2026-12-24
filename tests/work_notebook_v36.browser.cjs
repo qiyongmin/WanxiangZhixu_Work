@@ -215,7 +215,54 @@ const wait=async(fn,label)=>{
   await editor.waitFor();await editor.fill('Browser QA body — synthetic only');
   await page.locator('.kbw-journal-composer input[type=file]').last().setInputFiles({name:'qa-synthetic.txt',mimeType:'text/plain',buffer:Buffer.from('Synthetic QA attachment')});
   await page.getByText(/attachment inserted at the cursor/).waitFor();
+  // Use a real synthetic PNG and exercise the selected image controls and pointer resize.
+  const png=await page.evaluate(()=>{
+    const canvas=document.createElement('canvas');canvas.width=120;canvas.height=300;
+    const context=canvas.getContext('2d');context.fillStyle='#399eaa';context.fillRect(0,0,120,300);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('.kbw-journal-composer input[accept*="image/png"]').setInputFiles({name:'qa-image.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  const image=editor.locator('.kbw-note-image img');
+  await image.waitFor();
+  assert.equal(await editor.locator('.kbw-note-image').getAttribute('data-wrap'),'left','New images should allow adjacent text by default');
+  await image.click();
+  const imageActions=page.getByRole('group',{name:'Selected image actions'});
+  await imageActions.getByRole('button',{name:'left',exact:true}).click();
+  const imageBefore=await image.boundingBox();
+  assert.ok(imageBefore&&imageBefore.width>100);
+  const resize=editor.locator('.kbw-note-image-resize');
+  await resize.waitFor({state:'visible'});
+  await resize.scrollIntoViewIfNeeded();
+  const grip=await resize.boundingBox();
+  assert.ok(grip);
+  await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);
+  await page.mouse.down();await page.mouse.move(grip.x+grip.width/2+60,grip.y+grip.height/2,{steps:5});await page.mouse.up();
+  const imageAfter=await image.boundingBox();
+  assert.ok(imageAfter&&imageAfter.width>imageBefore.width+30,'Image should grow after pointer resize: '+JSON.stringify({imageBefore,imageAfter,grip}));
+  assert.ok(Math.abs(imageAfter.width/imageAfter.height-.4)<0.03,'Image should preserve aspect ratio');
+  await imageActions.getByRole('button',{name:'right',exact:true}).click();
+  assert.equal(await editor.locator('.kbw-note-image').getAttribute('data-align'),'right');
+  await imageActions.getByRole('button',{name:'Wrap left',exact:true}).click();
+  await imageActions.getByRole('button',{name:'Write beside',exact:true}).click();
+  await page.keyboard.type('Text beside a tall picture. This is editable content.');
+  const checkWrap=async(side)=>{
+    const layout=await editor.evaluate(el=>{
+      const image=el.querySelector('.kbw-note-image img').getBoundingClientRect();
+      const p=[...el.querySelectorAll('p')].find(p=>p.textContent.includes('Text beside a tall picture.'));
+      const range=document.createRange();range.setStart(p.firstChild,0);range.setEnd(p.firstChild,4);
+      const text=range.getBoundingClientRect();
+      return {image:{x:image.x,y:image.y,right:image.right,bottom:image.bottom},text:{x:text.x,y:text.y,right:text.right,bottom:text.bottom}};
+    });
+    assert.ok(layout.text.y>=layout.image.y-16 && layout.text.y<layout.image.bottom,'Text and image should share vertical space: '+JSON.stringify(layout));
+    assert.ok(side==='left'?layout.text.x>=layout.image.right:layout.text.right<=layout.image.x,'Text must be beside the picture: '+JSON.stringify(layout));
+  };
+  await checkWrap('left');
+  await image.click();
+  await imageActions.getByRole('button',{name:'Wrap right',exact:true}).click();
+  await checkWrap('right');
   // The canonical saved HTML and JSON are checked below, not a particular attachment widget label.
+  const draftReferences=page.locator('.kbw-journal-references');
+  if(!await draftReferences.evaluate(el=>el.open))await draftReferences.locator('summary').click();
   await page.getByRole('button',{name:/^Link Pages/}).click();
   await page.locator('.kbw-journal-picker-panel').waitFor();
   await page.getByRole('searchbox',{name:'Search Link Pages'}).fill('Welcome to Orion');
@@ -232,6 +279,50 @@ const wait=async(fn,label)=>{
   await wait(()=>page.url().includes('event='+created.eventId),'first save canonical route');
   let saved=await api(ctx,'notebook-v36-event',{id:target.id,event:created.eventId});
   assert.equal(saved.kind,'decision');assert.equal(saved.pageIds.length,1);assert.match(saved.body.html,/Browser QA body/);assert.match(saved.body.html,/qa-synthetic.txt/);assert.ok(saved.body.documentJson);
+  const savedImage=saved.body.documentJson.content.find(n=>n.type==='image');
+  assert.ok(savedImage,'Image survives first Event save');
+  assert.equal(savedImage.attrs.align,'right');
+  assert.ok(savedImage.attrs.width>120);
+  assert.equal(savedImage.attrs.wrap,'right');
+  assert.match(saved.body.html,/Text beside a tall picture/);
+  assert.match(saved.body.html,/data-wrap="right"/);
+  assert.match(saved.body.html,/data-align="right"/);
+  await page.reload();
+  await editor.locator('.kbw-note-image img').waitFor();
+  assert.equal(await editor.locator('.kbw-note-image img').getAttribute('width'),String(savedImage.attrs.width));
+  assert.equal(await editor.locator('.kbw-note-image').getAttribute('data-align'),'right');
+  assert.equal(await editor.locator('.kbw-note-image').getAttribute('data-wrap'),'right');
+  await checkWrap('right');
+  // Move an existing floating image to another document position by native drag.
+  const source=await editor.locator('.kbw-note-image img').boundingBox();
+  const firstPara=await editor.locator('p').first().boundingBox();
+  assert.ok(source&&firstPara);
+  await editor.locator('p').first().scrollIntoViewIfNeeded();
+  await editor.locator('.kbw-note-image img').dragTo(editor.locator('p').first(),{targetPosition:{x:1,y:2}});
+  await wait(async()=>{
+    saved=await api(ctx,'notebook-v36-event',{id:target.id,event:created.eventId});
+    return saved.body.documentJson.content[0]?.type==='image';
+  },'native image drag to beginning');
+  assert.equal(saved.body.documentJson.content[0].attrs.refId,savedImage.attrs.refId);
+  assert.equal(saved.body.documentJson.content.filter(n=>n.type==='image').length,1);
+  // Drag again from a non-selected picture; Ctrl (Windows copy modifier) must not duplicate it.
+  const lastParagraph=editor.locator('p').filter({hasText:'Text beside a tall picture.'});
+  await lastParagraph.click();
+  await page.keyboard.down('Control');
+  try { await editor.locator('.kbw-note-image img').dragTo(lastParagraph,{targetPosition:{x:5,y:20}}); }
+  finally {await page.keyboard.up('Control');}
+  await wait(async()=>{
+    saved=await api(ctx,'notebook-v36-event',{id:target.id,event:created.eventId});
+    return saved.body.documentJson.content[0]?.type!=='image';
+  },'repeat image drag with copy modifier');
+  const moved=saved.body.documentJson.content.filter(n=>n.type==='image');
+  assert.equal(moved.length,1);
+  assert.deepEqual(moved[0].attrs,savedImage.attrs);
+  await page.reload();
+  await editor.locator('.kbw-note-image img').waitFor();
+  assert.equal(await editor.locator('.kbw-note-image img').count(),1);
+  assert.match(saved.body.html,/qa-synthetic.txt/);
+  console.log('PASS real browser tall image, resize, both wrap sides, editable text beside image, save and reload, native drag');
   await page.getByLabel('Event title',{exact:true}).fill('Browser QA event revised');
   await wait(async()=>{saved=await api(ctx,'notebook-v36-event',{id:target.id,event:created.eventId});return saved.title.endsWith('revised');},'auto save');
   await page.getByRole('button',{name:'History',exact:true}).click();

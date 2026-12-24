@@ -64,6 +64,32 @@ html.kbw-v35-row-dragging,html.kbw-v35-row-dragging *{cursor:row-resize!importan
 .notebook-v3 .kbw-v35-content img{display:block;max-width:100%;height:auto;margin:1rem auto;border-radius:var(--radius)}
 .notebook-v3 .kbw-v35-content img[data-align="left"]{margin-inline-start:0;margin-inline-end:auto}
 .notebook-v3 .kbw-v35-content img[data-align="right"]{margin-inline-start:auto;margin-inline-end:0}
+.kbw-note-image{display:flex;justify-content:center;max-width:100%;margin:1rem 0}
+.kbw-note-image[data-align="left"]{justify-content:flex-start}
+.kbw-note-image[data-align="right"]{justify-content:flex-end}
+/* Floating pictures participate in normal text layout; do not make a full-width
+   flex row. Preserve space for text even in narrower notebook canvases. */
+.kbw-note-image[data-wrap]{display:block;width:max-content;max-width:65%;margin:.3em 1rem .5em 0;float:left}
+.kbw-note-image[data-wrap="right"]{float:right;margin:.3em 0 .5em 1rem}
+.kbw-note-image[data-wrap] .kbw-note-image-frame{width:max-content;max-width:100%}
+.note-editor,.summary-html{display:flow-root}
+.note-editor img[data-wrap="left"][data-align],.summary-html img[data-wrap="left"][data-align]{float:left;max-width:65%;margin:.3em 1rem .5em 0}
+.note-editor img[data-wrap="right"][data-align],.summary-html img[data-wrap="right"][data-align]{float:right;max-width:65%;margin:.3em 0 .5em 1rem}
+.kbw-image-layout-label{align-self:center;color:var(--text-muted);font-size:11px;padding:0 3px}
+.notebook-v3 .kbw-v35-image-controls button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-bg);color:var(--accent)}
+
+.kbw-note-image-frame{position:relative;display:block;max-width:100%;min-width:0}
+.notebook-v3 .kbw-v35-content .kbw-note-image img{margin:0;max-width:100%;height:auto;cursor:grab}
+.kbw-note-image.ProseMirror-selectednode{outline:none}
+.kbw-note-image.ProseMirror-selectednode .kbw-note-image-frame{outline:2px solid #399eaa;outline-offset:2px}
+.kbw-note-image-resize{display:none;position:absolute;right:-7px;bottom:-7px;width:18px;height:18px;border:2px solid white;border-radius:4px;background:#399eaa;cursor:nwse-resize;touch-action:none;padding:0;z-index:2}
+.kbw-note-image[data-align="right"] .kbw-note-image-resize{left:-7px;right:auto;cursor:nesw-resize}
+.kbw-note-image.ProseMirror-selectednode .kbw-note-image-resize{display:block}
+.note-editor img[data-align],.summary-html img[data-align]{display:block;max-width:100%;height:auto;margin:1rem auto}
+.note-editor img[data-align="left"],.summary-html img[data-align="left"]{margin-inline-start:0;margin-inline-end:auto}
+.note-editor img[data-align="right"],.summary-html img[data-align="right"]{margin-inline-start:auto;margin-inline-end:0}
+.note-image-legacy-controls{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+
 .notebook-v3 .kbw-v35-content .kbw-v35-attachment-node{border:1px solid var(--border);background:var(--bg-subtle);padding:.6rem .75rem;border-radius:var(--radius);margin:.65rem 0;display:inline-block;max-width:100%;overflow-wrap:anywhere;cursor:pointer}
 .notebook-v3 .kbw-v35-content .kbw-v35-attachment-node.ProseMirror-selectednode{outline:2px solid var(--accent)}
 .notebook-v3 .kbw-v35-content .kbw-v35-attachment-node:hover,.notebook-v3 .kbw-v35-content .kbw-v35-attachment-node:focus-visible{border-color:var(--accent);outline:1px solid var(--accent)}

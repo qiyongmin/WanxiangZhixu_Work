@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { Editor } from '@tiptap/core';
 import { TableMap } from '@tiptap/pm/tables';
-import { EXTENSIONS, StructuredPageEditor, colorTableSelection, safeStructuredPaste, setTableRowHeight } from
+import { EXTENSIONS, StructuredPageEditor, colorTableSelection, safeStructuredPaste, setTableRowHeight, moveSelectedImage, moveImageToPosition, writeBesideImage } from
   '../src/components/notes/StructuredPageEditor';
 import { cleanup, render, flush, click } from './helpers';
 import { makeBorderToken, setTableBorders } from '../src/components/notes/tableBorders';
@@ -28,6 +28,92 @@ const sample:JSONContent = {type:'doc',content:[{type:'table',content:[
 function shade(doc:JSONContent,row:number,col:number) {
   return doc.content?.[0]?.content?.[row]?.content?.[col]?.attrs?.background;
 }
+
+describe('Notes image editing',()=>{
+  it('resizes proportionally, aligns and moves an image without changing its File Hub identity',()=>{
+    const src='/api/file-hub/file?id=file_'+'a'.repeat(32)+'&mode=inline';
+    const editor=new Editor({extensions:EXTENSIONS,element:document.createElement('div'),content:{
+      type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Before'}]},
+        {type:'image',attrs:{src,refId:'ref_image123456',width:320,align:'left'}},
+        {type:'paragraph',content:[{type:'text',text:'After'}]}]}});
+    try{
+      const pos=editor.state.doc.firstChild!.nodeSize;
+      editor.commands.setNodeSelection(pos);
+      const img=editor.view.dom.querySelector('img')!;
+      const handle=editor.view.dom.querySelector('.kbw-note-image-resize')!;
+      vi.spyOn(img,'getBoundingClientRect').mockReturnValue(new DOMRect(0,0,320,160));
+      handle.dispatchEvent(new PointerEvent('pointerdown',{button:0,clientX:320,pointerId:1,bubbles:true,cancelable:true}));
+      window.dispatchEvent(new PointerEvent('pointermove',{clientX:420,pointerId:1}));
+      expect(img.style.width).toBe('420px');
+      window.dispatchEvent(new PointerEvent('pointerup',{clientX:420,pointerId:1}));
+      expect(editor.state.doc.nodeAt(pos)?.attrs.width).toBe(420);
+      editor.commands.updateAttributes('image',{align:'right'});
+      expect(editor.view.dom.querySelector('.kbw-note-image')?.getAttribute('data-align')).toBe('right');
+      expect(moveSelectedImage(editor,1)).toBe(true);
+      // StarterKit adds a trailing empty paragraph after the final image.
+      expect(editor.getJSON().content?.slice(0,3).map(n=>n.type)).toEqual(['paragraph','paragraph','image']);
+      expect(editor.state.doc.child(2).attrs).toMatchObject({src,refId:'ref_image123456',width:420,align:'right'});
+      const restored=safeStructuredPaste(editor.getHTML());
+      expect(restored).toContain('width="420"');
+      expect(restored).toContain('data-align="right"');
+      expect(sanitizeHtml(restored).html).toContain('data-align="right"');
+    }finally{editor.destroy();}
+  });
+  it('moves an unselected image by stable reference without copying or changing neighboring content',()=>{
+    const src='/api/file-hub/file?id=file_'+'a'.repeat(32)+'&mode=inline';
+    const attrs={src,refId:'ref_drag123456',width:160,align:'right',wrap:'right'};
+    const editor=new Editor({extensions:EXTENSIONS,element:document.createElement('div'),content:{type:'doc',content:[
+      {type:'paragraph',content:[{type:'text',text:'Before'}]}, {type:'image',attrs},
+      {type:'paragraph',content:[{type:'text',text:'After'}]},
+      {type:'image',attrs:{...attrs,refId:'ref_other123456'}}]}});
+    try{
+      editor.commands.setTextSelection(1);
+      expect(moveImageToPosition(editor.view,attrs.refId,0)).toBe(true);
+      expect(editor.state.doc.firstChild?.attrs).toMatchObject(attrs);
+      expect(moveImageToPosition(editor.view,attrs.refId,0)).toBe(false);
+      expect(moveImageToPosition(editor.view,attrs.refId,editor.state.doc.content.size)).toBe(true);
+      const images: string[]=[];
+      editor.state.doc.descendants(n=>{if(n.type.name==='image')images.push(n.attrs.refId);});
+      expect(images).toEqual(['ref_other123456',attrs.refId]);
+      expect(editor.state.doc.textContent).toBe('BeforeAfter');
+      expect(moveImageToPosition(editor.view,'ref_missing',0)).toBe(false);
+    }finally{editor.destroy();}
+  });
+  it('wraps an image and creates a real writable paragraph beside it without changing its identity',()=>{
+    const src='/api/file-hub/file?id=file_'+'a'.repeat(32)+'&mode=inline';
+    const editor=new Editor({extensions:EXTENSIONS,element:document.createElement('div'),content:{
+      type:'doc',content:[{type:'image',attrs:{src,refId:'ref_wrap123456',width:160,align:'left',wrap:'left'}},
+        {type:'heading',attrs:{level:2},content:[{type:'text',text:'Next heading'}]}]}});
+    try{
+      editor.commands.setNodeSelection(0);
+      expect(editor.view.dom.querySelector('.kbw-note-image')?.getAttribute('data-wrap')).toBe('left');
+      expect(writeBesideImage(editor)).toBe(true);
+      editor.commands.insertContent('Beside image');
+      expect(editor.state.doc.child(1).textContent).toBe('Beside image');
+      expect(editor.state.doc.child(2).textContent).toBe('Next heading');
+      expect(editor.state.doc.firstChild?.attrs).toMatchObject({src,refId:'ref_wrap123456',wrap:'left'});
+      for(const html of [safeStructuredPaste(editor.getHTML()),sanitizeHtml(editor.getHTML()).html])
+        expect(html).toContain('data-wrap="left"');
+      editor.commands.setNodeSelection(0);
+      editor.commands.updateAttributes('image',{align:'center',wrap:null});
+      expect(editor.view.dom.querySelector('.kbw-note-image')?.hasAttribute('data-wrap')).toBe(false);
+      expect(writeBesideImage(editor)).toBe(true);
+      expect(editor.state.doc.firstChild?.attrs).toMatchObject({src,refId:'ref_wrap123456',wrap:'left',align:'left'});
+      expect(editor.state.doc.child(1).textContent).toBe('Beside image');
+    }finally{editor.destroy();}
+  });
+  it('rejects invalid image layout values in pasted HTML',()=>{
+    const src='/api/file-hub/file?id=file_'+'b'.repeat(32)+'&mode=inline';
+    const raw='<img src="'+src+'" width="9999" data-align="absolute" data-wrap="absolute" style="position:fixed">';
+    for(const result of [safeStructuredPaste(raw),sanitizeHtml(raw).html]){
+      expect(result).toContain(src.replace('&','&amp;'));
+      expect(result).not.toContain('width=');
+      expect(result).not.toContain('data-align=');
+      expect(result).not.toContain('data-wrap=');
+      expect(result).not.toContain('style=');
+    }
+  });
+});
 
 describe('Notes table contextual editing',()=>{
   it('colors the focused cell, entire row and column, and clears a selected range',()=>{
