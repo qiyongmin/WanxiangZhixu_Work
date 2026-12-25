@@ -44,9 +44,10 @@ describe('Notes V3 · Notebook cutover',()=>{
  it('renders real Sections / Pages / one rich editor when migration is ready',async()=>{
   mock();window.history.replaceState(null,'','/app/n/ws/notes');
   const c=render(<NotesTab node={owner} focused/>);await flush(13);
-  expect(c.querySelector('.notebook-v3')).not.toBeNull();
-  expect(c.querySelector('.notebook-section-tabs')?.textContent).toContain('Meeting Notes');
-  expect(c.querySelector('.notebook-page-sidebar nav button')?.textContent).toContain('Meeting Notes');
+  expect(c.querySelector('.notebook-v3.notebook-quiet')).not.toBeNull();
+  // V3.10: one tree (Sections → pages) replaces the Section tabs and the Pages column.
+  expect(c.querySelector('.nq-tree .nq-section-row')?.textContent).toContain('Meeting Notes');
+  expect(c.querySelector('.nq-tree .nq-page-row')?.textContent).toContain('Meeting Notes');
   expect(c.querySelectorAll('.note-editor')).toHaveLength(1);
   expect(c.querySelector('.notebook-editor')?.getAttribute('data-page-id')).toBe('np_01');
   expect(c.textContent).not.toContain('Save All Notes');
@@ -69,84 +70,88 @@ describe('Notes V3 · Notebook cutover',()=>{
   expect(c.querySelector('button[aria-label="New Page"]')).toBeNull();
   click(c.querySelector('button[aria-label="Show archived Pages"]')!);await flush(12);
   expect(c.querySelector('button[aria-label="Add Page to empty Section"]')).toBeNull();
-  expect(c.querySelector('.notebook-page-empty')?.textContent).toContain('Archived Pages');
+  expect(c.querySelector('.nq-archived')?.textContent).toContain('No archived pages here.');
   click(c.querySelector('button[aria-label="Show active Pages"]')!);await flush(12);
-  click(c.querySelector('button[aria-label="Search Pages"]')!);await flush(2);
-  setValue(c.querySelector<HTMLInputElement>('input[aria-label="Find Pages"]')!,'not found');
-  await flush(12);
-  expect(c.querySelector('button[aria-label="Add Page to empty Section"]')).toBeNull();
-  setValue(c.querySelector<HTMLInputElement>('input[aria-label="Find Pages"]')!,'');
-  await flush(12);
-  vi.spyOn(window,'prompt').mockReturnValue('Started');
+  // No naming prompt: the Page starts untitled and takes its first line as title on save.
+  const prompt=vi.spyOn(window,'prompt');
   click(c.querySelector('button[aria-label="Add Page to empty Section"]')!);
   await flush(12);
+  expect(prompt).not.toHaveBeenCalled();
   expect(server.posts.some(p=>p.action==='notebook-page-create'&&p.id==='ws'&&
-    p.sectionId==='ns_01'&&p.title==='Started')).toBe(true);
+    p.sectionId==='ns_01'&&p.title==='Untitled Page')).toBe(true);
  });
 
- it('Section management lives beside Section tabs and top toolbar has no duplicate New Page',async()=>{
+ it('Section management lives in the tree; the legacy Journal toolbar has no duplicate New Page',async()=>{
   mock();window.history.replaceState(null,'','/app/n/ws/notes');
   const c=render(<NotesTab node={owner} focused/>);await flush(15);
-  const head=c.querySelector('.notebook-section-heading')!;
-  expect(head.querySelector('.notebook-section-tabs')).not.toBeNull();
-  expect(head.querySelector('button[aria-label="Add Section"]')).not.toBeNull();
-  const manage=head.querySelector<HTMLButtonElement>('button[aria-label="Section actions"]')!;
+  const tree=c.querySelector('.nq-tree')!;
+  expect(tree.querySelector('button[aria-label="Add Section"]')).not.toBeNull();
+  const manage=tree.querySelector<HTMLButtonElement>('button[aria-label="Section actions: Meeting Notes"]')!;
   expect(manage).not.toBeNull();
-  expect(manage.title).toBe('Manage current Section');
-  expect(c.querySelector('.notebook-v34-topline .notebook-section-actions')).toBeNull();
   expect(c.querySelector('button[aria-label="New Page"]')).toBeNull();
   const utilities=c.querySelector('.notebook-v34-topline .notebook-top-utilities')!;
-  expect(utilities.querySelector('button[aria-label="记入 Journal"]')?.textContent).toContain('记入 Journal');
+  expect(utilities.querySelector('button[aria-label="Add to Journal"]')?.textContent).toContain('Add to Journal');
   expect(utilities.querySelectorAll('button')).toHaveLength(1);
   click(manage);
-  expect(head.querySelector('.notebook-section-menu')?.textContent).toContain('Rename Section');
-  expect(head.querySelector('.notebook-section-menu')?.textContent).toContain('Archive Section');
+  expect(tree.querySelector('.notebook-section-menu')?.textContent).toContain('Rename Section');
+  expect(tree.querySelector('.notebook-section-menu')?.textContent).toContain('Archive Section');
  });
 
- it('OneNote Canvas has right-side Pages, one clean content editor and a Page actions menu',async()=>{
+ it('Quiet shell: one tree, one clean editor, one toolbar and a page actions menu',async()=>{
   const server=mock();window.history.replaceState(null,'','/app/n/ws/notes');
   const c=render(<NotesTab node={owner} focused/>);await flush(14);
-  expect(c.querySelector('.notebook-onenote-canvas')).not.toBeNull();
+  expect(c.querySelector('.nq-layout .nq-sidebar')).not.toBeNull();
   expect(c.querySelectorAll('.note-editor')).toHaveLength(1);
   expect(c.querySelector('.notebook-editor .note-head')).toBeNull();
-  expect(c.querySelector('.notebook-editor .note-ordinal')).toBeNull();
   expect(c.querySelector('.notebook-editor .note-delete')).toBeNull();
-  expect(c.querySelector('.notebook-origin')).toBeNull();
   expect(c.querySelector('.notebook-header')).toBeNull();
+  expect(c.querySelector('.nq-crumbs')?.textContent).toContain('Meeting Notes');
   expect(c.querySelectorAll('.notebook-shared-toolbar .note-toolbar')).toHaveLength(1);
-  click(c.querySelector('button[aria-label="Page actions: Meeting Notes"]')!);
+  click(c.querySelector('.nq-tree button[aria-label="Page actions: Meeting Notes"]')!);
   expect(c.querySelector('[role="menu"][aria-label="Page actions for Meeting Notes"]')).not.toBeNull();
   expect(c.querySelector('[role="menuitem"]')?.textContent).toContain('Rename');
   expect(c.querySelector('[role="menu"]')?.textContent).toContain('Archive Page');
-  click(Array.from(c.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(el=>el.textContent==='Revision History')!);
+  click(Array.from(c.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(el=>el.textContent==='Version history')!);
   await flush(8);
   expect(c.querySelector('.notebook-page-history')).not.toBeNull();
   expect(server.posts).toHaveLength(0);
  });
- it('Add Page is a labeled primary button and the archived icon toggles the Page query',async()=>{
+ it('New page sits at the top of the tree and Archived pages toggles the Page query',async()=>{
   const server=mock();window.history.replaceState(null,'','/app/n/ws/notes');
   const c=render(<NotesTab node={owner} focused/>);await flush(14);
-  const toolbar=c.querySelector('.notebook-page-sidebar .notebook-page-tools')!;
-  const add=toolbar.querySelector<HTMLButtonElement>('button[aria-label="Add Page"]')!;
-  expect(add).not.toBeNull();
-  expect(add.textContent).toBe('Add Page');
-  expect(add.classList.contains('notebook-add-page-primary')).toBe(true);
-  expect(toolbar.querySelector('input[type="checkbox"]')).toBeNull();
-  const archive=toolbar.querySelector<HTMLButtonElement>('button[aria-label="Show archived Pages"]')!;
-  expect(archive).not.toBeNull();
-  expect(archive.title).toBe('Show archived Pages');
+  const add=c.querySelector<HTMLButtonElement>('.nq-side-tools button[aria-label="Add Page"]')!;
+  expect(add.textContent).toContain('New page');
+  const archive=c.querySelector<HTMLButtonElement>('.nq-side-foot button[aria-label="Show archived Pages"]')!;
   expect(archive.getAttribute('aria-pressed')).toBe('false');
   click(archive);await flush(10);
-  const back=toolbar.querySelector<HTMLButtonElement>('button[aria-label="Show active Pages"]')!;
-  expect(back).not.toBeNull();
-  expect(back.title).toBe('Show active Pages');
+  const back=c.querySelector<HTMLButtonElement>('.nq-side-foot button[aria-label="Show active Pages"]')!;
   expect(back.getAttribute('aria-pressed')).toBe('true');
   expect(server.gets.some(x=>x.view==='notebook-pages'&&x.params.archived==='1')).toBe(true);
   click(back);await flush(10);
-  expect(toolbar.querySelector('button[aria-label="Show archived Pages"]')).not.toBeNull();
-  vi.spyOn(window,'prompt').mockReturnValue('New Topic');
   click(add);await flush(12);
-  expect(server.posts.some(p=>p.action==='notebook-page-create'&&p.id==='ws'&&p.title==='New Topic')).toBe(true);
+  expect(server.posts.some(p=>p.action==='notebook-page-create'&&p.id==='ws'&&p.title==='Untitled Page')).toBe(true);
+ });
+
+ it('V3.10 tree: sub-pages nest under their parent and a Section without ?page= shows cards',async()=>{
+  const tree=[{...page,parentId:null},{...page,id:'np_02',title:'Child',parentId:'np_01',position:1}];
+  const server=stubFetch({views:{
+   'notebook-status':()=>({ready:true,version:4}),'notebook-v39-status':()=>({ready:true,version:39}),
+   'notebook-sections':()=>({sections:[section],linkedPages:[]}),
+   'notebook-v39-tree':()=>({items:tree,total:2,truncated:false}),
+   'notebook-v39-cards':()=>({items:[{...page,excerpt:'Preserved',childCount:1}],total:1}),
+   'notebook-page':()=>({...page}),
+   tree:()=>({sections:[],nodes:[]}),
+  },actions:{'notebook-page-nest':()=>({changed:true})}});
+  window.history.replaceState(null,'','/app/n/ws/notes?section=ns_01');
+  const c=render(<NotesTab node={owner} focused/>);await flush(16);
+  expect(c.querySelector('.nq-card[data-page-id="np_01"]')?.textContent).toContain('1 sub-page');
+  expect(c.querySelector('.notebook-editor')).toBeNull();
+  const child=Array.from(c.querySelectorAll('.nq-page-row')).find(r=>r.textContent?.includes('Child'))!;
+  expect(child.closest('[role="group"]')?.parentElement?.querySelector('.nq-page-row')?.textContent).toContain('Meeting Notes');
+  click(child.querySelector<HTMLButtonElement>('button[aria-label="Page actions: Child"]')!);
+  click(Array.from(c.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(b=>b.textContent==='Outdent')!);
+  await flush(8);
+  expect(server.posts.find(p=>p.action==='notebook-page-nest')).toMatchObject({pageId:'np_02',parentPageId:null});
  });
 
  it('Page rename via the Pages menu saves the exact existing HTML with its Page Revision',async()=>{
@@ -199,7 +204,7 @@ describe('Notes V3 · Notebook cutover',()=>{
   const server=mock();window.history.replaceState(null,'','/app/n/ws/notes');
   vi.spyOn(window,'prompt').mockReturnValue('Meeting checkpoint');
   const c=render(<NotesTab node={owner} focused/>);await flush(12);
-  click(c.querySelector<HTMLButtonElement>('button[aria-label="记入 Journal"]')!);
+  click(c.querySelector<HTMLButtonElement>('button[aria-label="Add to Journal"]')!);
   await flush(12);
   expect(server.posts.some(p=>p.action==='notebook-quick-capture' && p.id==='ws' &&
     p.title==='Meeting checkpoint' && /^\d{4}-\d{2}-\d{2}$/.test(String(p.eventDate)))).toBe(true);

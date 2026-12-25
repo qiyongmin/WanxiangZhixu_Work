@@ -106,24 +106,6 @@ select[aria-invalid="true"] {
   margin-top: var(--sp-1);
 }
 
-.entries-bottom {
-  margin-top: auto;
-  padding-bottom: var(--sp-3);
-}
-
-.entries-bottom .entry {
-  color: var(--text-muted);
-  min-height: calc(var(--sp-6) + var(--sp-1));
-}
-
-.entries-bottom .entry:hover {
-  color: var(--text);
-}
-
-.entries-bottom .entry.is-active {
-  color: var(--accent-text);
-}
-
 /* ---- Left pane: tree header and Section groups ---- */
 .tree-region {
   display: flex;
@@ -460,13 +442,19 @@ dialog.drawer {
 }
 
 .node-title-row {
-  flex-wrap: nowrap;
+  /* Wrap instead of squeezing: with overflow-wrap:anywhere a nowrap row shrank long
+     titles to one letter per line on phones. */
+  flex-wrap: wrap;
   gap: var(--sp-2);
 }
 
 .node-title {
-  min-width: 0;
+  min-width: min(100%, 12ch);
   flex: 0 1 auto;
+}
+
+@media (max-width: 780px) {
+  .node-title-row > .node-title { flex: 1 1 100%; }
 }
 
 .node-kind {
@@ -553,8 +541,7 @@ dialog.drawer {
 .proposal-card,
 .section-row,
 .note-card,
-.unconfirmed-feed,
-.cockpit-group {
+.unconfirmed-feed {
   border: 0;
   border-radius: var(--radius-lg);
   background: var(--bg);
@@ -613,7 +600,6 @@ dialog.drawer {
 }
 
 .shortcut-table kbd,
-.entry-hint,
 kbd {
   padding: 0 var(--sp-2);
   border-radius: var(--radius);
@@ -802,11 +788,6 @@ kbd {
   overflow-wrap: break-word;
 }
 
-.kanban-card .card-meta {
-  flex-basis: 100%;
-  min-width: 0;
-}
-
 .kanban-card .card-move {
   min-height: var(--sp-6);
   background: transparent;
@@ -856,52 +837,10 @@ kbd {
   margin-top: var(--sp-4);
 }
 
-.kpi-strip {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--sp-3);
-  margin-block: 0;
-  border: 0;
-  background: transparent;
-}
-
-.kpi-cell {
-  display: flex;
-  flex-direction: column;
-  padding: var(--sp-3) var(--sp-4);
-  border-radius: var(--radius-lg);
-  background: var(--bg);
-}
-
-.kpi-cell[data-kpi="overdue"] { background: color-mix(in srgb, var(--kpi-red) 8%, var(--surface)); }
-.kpi-cell[data-kpi="today"] { background: color-mix(in srgb, var(--kpi-orange) 8%, var(--surface)); }
-.kpi-cell[data-kpi="week"] { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
-.kpi-cell[data-kpi="followUp"] { background: color-mix(in srgb, var(--sec-2) 8%, var(--surface)); }
-
-.kpi-value {
-  font-size: var(--fs-kpi);
-  font-weight: 650;
-  line-height: 1.1;
-}
-
-.kpi-label {
-  color: var(--text-muted);
-  font-size: var(--fs-compact);
-}
-
-.kpi-cell[data-kpi="overdue"] .kpi-value { color: var(--kpi-red); }
-.kpi-cell[data-kpi="today"] .kpi-value { color: var(--kpi-orange); }
-
-.cockpit-grid {
-  gap: var(--sp-3);
-}
-
-.cockpit-group,
 .unconfirmed-feed {
   padding: var(--sp-3);
 }
 
-.cockpit-group > h2,
 .unconfirmed-feed > h2 {
   padding: 0 var(--sp-1) var(--sp-2);
   border-bottom: 0;
@@ -1059,12 +998,6 @@ kbd {
   min-height: var(--sp-6);
 }
 
-@media (max-width: 1100px) {
-  .kpi-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 .notify-status {
   display: inline-flex;
   align-items: center;
@@ -1098,12 +1031,6 @@ kbd {
   flex: none;
   padding-inline-end: var(--sp-6);
   line-height: 1.35;
-}
-.kanban-card .card-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-1) var(--sp-2);
 }
 .kanban-card .chip,
 .kanban-card .flag,
@@ -1155,15 +1082,6 @@ kbd {
 .kanban-card .drag-handle:focus-visible {
   opacity: 1;
 }
-.card-counts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
-}
-.card-counts .progress {
-  flex: 1 1 4rem;
-}
 .task-counts {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1214,7 +1132,6 @@ kbd {
   padding-inline: var(--sp-2);
   white-space: nowrap;
 }
-.kanban-card .card-open,
 .kanban-card .card-archive {
   min-width: var(--sp-6);
   min-height: var(--sp-6);
@@ -1222,7 +1139,6 @@ kbd {
   background: transparent;
   color: var(--text-muted);
 }
-.kanban-card .card-open:hover,
 .kanban-card .card-archive:hover {
   background: var(--bg-hover);
   color: var(--text);
@@ -1328,10 +1244,4 @@ kbd {
 .removed-state[data-state="deleted"] {
   background: var(--st-blocked-bg);
   color: var(--st-blocked-fg);
-}
-.make-default-note {
-  padding: var(--sp-3) var(--sp-4);
-  border-radius: var(--radius-lg);
-  background: var(--accent-bg);
-  color: var(--accent-text);
 }

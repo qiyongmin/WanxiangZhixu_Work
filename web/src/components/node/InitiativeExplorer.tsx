@@ -4,9 +4,8 @@ import { localNow } from '../../lib/dates';
 import { emptyFilters, type TaskFilterState } from '../../lib/filters';
 import { useQuery } from '../../lib/queryCache';
 import { navigate, nodePath, useAppPath } from '../../lib/router';
-import { openChildAdd, openQuickAdd } from '../../lib/ui';
+import { openQuickAdd } from '../../lib/ui';
 import type { NodeDTO, TabId, TreeNode, TreeView, TasksView } from '../../lib/types';
-import { AppLink } from '../AppLink';
 import { Icon } from '../icons';
 import { IconMenu } from '../Menu';
 import { MaterialsWorkspaceV4 as MaterialsTab } from '../materials/MaterialsWorkspaceV4';
@@ -15,6 +14,7 @@ import { TasksBrowser, useTasksViewState } from '../tasks/TasksBrowser';
 import { tasksKey } from '../tasks/TasksTab';
 import { useTaskMover } from '../tasks/useTaskMover';
 import { ActivityTab } from './ActivityTab';
+import { Briefing } from './Briefing';
 import { SummaryBlock } from './OverviewTab';
 
 export const isExplorerKind = (kind: NodeDTO['kind']): boolean =>
@@ -45,12 +45,13 @@ function isWorkstreamKind(item: TreeNode): boolean {
   return item.kind === 'workstream' || item.kind === 'campaign';
 }
 
-/** L1 canvas: no second navigation. Only the full project Tasks list crosses Level ownership. */
+/** L1 canvas (V3.9): Overview is the Briefing; ?view=all opens the full project Tasks list. */
 export function InitiativeExplorer({ node, tab, tree }: {
   node: NodeDTO; tab: TabId; tree: TreeView | undefined;
 }) {
   const path = useAppPath();
   const panel = explorerPanel(path, tab);
+  const allTasks = new URLSearchParams(path.split('?')[1] ?? '').get('view') === 'all';
   const activeTab = panel === 'tasks' ? 'workstreams' : panel;
   const allChildren = useMemo(() => explorerChildren(tree, node.id), [tree, node.id]);
   const workstreams = allChildren.filter(isWorkstreamKind);
@@ -77,7 +78,8 @@ export function InitiativeExplorer({ node, tab, tree }: {
             aria-label={item === 'workstreams' ? 'Overview' : item === 'notes' ? 'Notes' : 'Materials'}
             className={activeTab === item ? 'l1-panel-button is-active' : 'l1-panel-button'}
             onClick={() => changeTab(item)}>
-            {item === 'workstreams' ? 'Overview' : item === 'notes' ? 'Notes' : 'Materials'}
+            <Icon name={item === 'workstreams' ? 'overview' : item === 'notes' ? 'note' : 'folder'} size={18}/>
+            <span>{item === 'workstreams' ? 'Overview' : item === 'notes' ? 'Notes' : 'Materials'}</span>
           </button>
         ))}
         <IconMenu label="More" icon="more" align="end"
@@ -86,49 +88,20 @@ export function InitiativeExplorer({ node, tab, tree }: {
           {key:'brief',label:'Brief',icon:'overview',onSelect:()=>changeTab('brief')}]}/>
       </nav></div>
       <div className="l1-canvas-content" data-l1-panel={activeTab}>
-        {activeTab === 'workstreams' ? <section className="l1-canvas-workstreams" aria-label={'Explore '+groupLabel}>
-          <header>
-            <div>
-              <h2>{groupLabel}</h2>
-              <p>Organize related work in a dedicated L2 workspace.</p>
-            </div>
-            {!node.archivedAt ? <button type="button" className="btn btn-primary l1-add-workstream"
-              aria-label={node.kind === 'topic' ? 'New Campaign' : 'New Workstream'}
-              onClick={()=>openChildAdd(node.id,node.kind)}>
-              <Icon name="plus" size={16}/> New {node.kind === 'topic' ? 'Campaign' : 'Workstream'}
-            </button> : null}
-          </header>
-          {workstreams.length ? <div className="l1-canvas-workstream-grid">
-            {workstreams.map(item => {
-              const children = tree?.nodes.filter(child => child.parentId === item.id) ?? [];
-              return <AppLink key={item.id} to={nodePath(item.id)} className="l1-canvas-workstream-card"
-                data-l1-child={item.id}>
-                <span className="stream-glyph" aria-hidden="true"><Icon name="blocks" size={18}/></span>
-                <div><strong>{item.title}</strong>
-                  <span>{item.open} open · {children.length} child items</span></div>
-                <span className="l1-canvas-status" data-status={item.status}>{item.status}</span>
-                <Icon name="open" size={17}/>
-              </AppLink>;
-            })}
-          </div> : <div className="l1-workstreams-empty">
-            <Icon name="folder" size={25}/>
-            <div><strong>No {groupLabel} yet</strong>
-              <p>Create one to group related tasks, Notes and Materials. This step is optional.</p>
-            </div>
-          </div>}
-
-        </section> : null}
-        {activeTab === 'workstreams' ? <section className="l1-canvas-tasks-panel" aria-label="Project Tasks">
+        {activeTab === 'workstreams' && !allTasks ? <Briefing node={node} streams={workstreams} query={query}
+          groupLabel={groupLabel} queryKey={queryKey} onAllTasks={() => navigate(nodePath(node.id) + '?view=all')}/> : null}
+        {activeTab === 'workstreams' && !allTasks ? dialog : null}
+        {activeTab === 'workstreams' && allTasks ? <section className="l1-canvas-tasks-panel" aria-label="Project Tasks">
           <div className="l1-canvas-panel-heading">
-            <div><h2>Project Tasks</h2></div>
-            {!node.archivedAt ? <button type="button" className="btn btn-primary" onClick={() =>
-              openQuickAdd('', node.id, node.id)}><Icon name="plus" size={15}/> New Task</button> : null}
+            <button type="button" className="link-button" onClick={() => navigate(nodePath(node.id))}>← Overview</button>
+            <h2>All tasks</h2>
           </div>
-          <TasksBrowser query={query} queryKey={queryKey} filters={filters}
+          <TasksBrowser query={query} queryKey={queryKey} filters={filters} compact
             onFiltersChange={setFilters} view={viewState.view}
             onViewChange={view => setViewState({view})}
             sourceOptions={sourceOptions} projectRootId={node.id} inlineDue
-            onStatusChange={(task,to)=>{void move(task,to);}}/>
+            onStatusChange={(task,to)=>{void move(task,to);}}
+            {...(!node.archivedAt ? { onCreate: () => openQuickAdd('', node.id, node.id) } : {})}/>
           {dialog}
         </section> : null}
         <div className="l1-canvas-notes" hidden={activeTab !== 'notes'}>

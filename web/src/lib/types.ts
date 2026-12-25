@@ -375,6 +375,9 @@ export interface MaterialItem {
   sourceTitle?: string;
   sourceLevel?: number;
   sourceKind?: string;
+  /** Project view (L1 scope=project): tree order of the owning node and its parent's title. */
+  sourceOrder?: number;
+  sourceParentTitle?: string | null;
   description?: string;
   tags?: string[];
   fileRevision?: number;
@@ -399,6 +402,8 @@ export interface FileHubRef {
   sourceTitle?: string;
   sourceLevel?: number;
   sourceKind?: string;
+  sourceOrder?: number;
+  sourceParentTitle?: string | null;
 }
 export interface MaterialsView {
   items: MaterialItem[];
@@ -406,6 +411,11 @@ export interface MaterialsView {
   lineage?: Array<{ id: string; title: string; kind: string; level?: number }>;
   fileHubRefs?: FileHubRef[];
   inheritedFileHubRefs?: FileHubRef[];
+  /** L1 project view: everything linked below the L1, tagged with its owning level. */
+  descendants?: MaterialItem[];
+  descendantFileHubRefs?: FileHubRef[];
+  scope?: 'project';
+  sources?: Array<{ nodeId: string; title: string; level: number; order: number; parentTitle: string | null; count: number }>;
   total?: number;
   limit?: number;
   offset?: number;

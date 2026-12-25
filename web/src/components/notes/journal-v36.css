@@ -33,6 +33,7 @@
 .kbw-journal-status-flow [data-status="In Progress"]{color:var(--accent-text)}
 .kbw-journal-origin-tag{display:inline-block;max-width:100%;overflow-wrap:anywhere;border:1px solid var(--border);border-radius:4px;background:var(--bg-subtle);color:var(--text);padding:2px 6px;font-size:.72rem}
 .kbw-journal-origin-part:last-child .kbw-journal-origin-tag{background:var(--accent-bg);color:var(--accent-text)}
+.kbw-journal-origin-level{display:inline-block;margin-inline-end:4px;padding:2px 5px;border-radius:4px;font-size:.7rem;font-weight:700;color:var(--text-muted);background:var(--bg-subtle)}
 .kbw-journal-scope button[aria-pressed=true]{background:var(--bg,#fff);border-color:#0d948866;box-shadow:0 1px 5px #0001;font-weight:650}
 .kbw-journal-scope button:focus-visible{outline:2px solid #0d9488;outline-offset:1px}
 .kbw-journal-sidebar-head,.kbw-journal-compose-head,.kbw-journal-actions,.kbw-journal-ref{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -76,6 +77,5 @@
 .kbw-journal-tree-item{display:flex;gap:7px;align-items:center;padding:5px 0;overflow-wrap:anywhere}
 .kbw-journal-actions{justify-content:flex-end;border-top:1px solid #8884;padding-top:10px}
 .kbw-journal-history,.kbw-journal-legacy{border:1px solid #8884;padding:10px;border-radius:6px}
-.kbw-journal-history-json{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
 @media(max-width:850px){.kbw-journal-layout{grid-template-columns:minmax(180px,35%) minmax(0,1fr);gap:6px}.kbw-journal-splitter{display:none}.kbw-journal-sidebar,.kbw-journal-composer{padding:8px}}
 @media(max-width:600px){.kbw-journal-layout{display:flex;flex-direction:column;min-height:0}.kbw-journal-canvas,.kbw-journal-sidebar{width:100%;box-sizing:border-box}.kbw-journal-sidebar{border-right:0}.kbw-journal-meta{grid-template-columns:repeat(2,minmax(0,1fr))}.kbw-journal-actions{justify-content:flex-start}.kbw-journal-tree-branch{padding-left:8px}.kbw-journal-layout.has-selection .kbw-journal-sidebar,.kbw-journal-layout.has-linked .kbw-journal-sidebar{display:none}.kbw-journal-layout:not(.has-selection):not(.has-linked) .kbw-journal-canvas:not(:has([role=alert])){display:none}.kbw-journal-back{display:inline-flex!important;margin:6px 8px}}

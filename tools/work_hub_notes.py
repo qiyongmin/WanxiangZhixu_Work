@@ -18,7 +18,9 @@ FILE_SRC = re.compile(r"/api/file-hub/file\?id=file_[0-9a-f]{32}&mode=inline\Z")
 NOTE_ID = re.compile(r"note_[a-z0-9]{8,48}\Z")
 ALLOWED_TAGS = {"p","div","br","strong","b","em","i","u","s","ul","ol","li",
                 "blockquote","h2","h3","pre","code","a","img","span",
-                "table","tbody","thead","tr","td","th"}
+                "table","tbody","thead","tr","td","th","details","summary"}
+# V3.10 Notes blocks: callout tone tokens (<div data-callout>) and toggles (<details open>).
+CALLOUT_TONES = frozenset({"info", "tip", "warn", "danger", "note"})
 VOID_TAGS = {"br","img"}
 # User-selectable text colors are semantic class tokens only. Never accept CSS,
 # arbitrary class names, inline styles or browser-generated <font> elements.
@@ -47,10 +49,15 @@ class _SafeNotesParser(HTMLParser):
         valid = {"a": {"href","target","rel"}, "img": {"src","alt","loading","width","data-align","data-wrap"},
                  "span": {"class"}, "td": {"colspan","rowspan","data-kbw-bg","width","colwidth"} | TABLE_BORDER_ATTRS,
                  "th": {"colspan","rowspan","data-kbw-bg","width","colwidth"} | TABLE_BORDER_ATTRS,
-                 "tr": {"height","data-kbw-row-height"}}.get(tag, set())
+                 "tr": {"height","data-kbw-row-height"},
+                 "div": {"data-callout"}, "details": {"open"}}.get(tag, set())
         if len(attrs) > (12 if tag in ("td","th") else 8) or any(key not in valid for key, value in attrs):
             raise ValueError("Working Note contains unsafe HTML attributes")
         attrs = dict(attrs)
+        if tag == 'div' and 'data-callout' in attrs and attrs['data-callout'] not in CALLOUT_TONES:
+            raise ValueError('Unsupported callout tone')
+        if tag == 'details' and 'open' in attrs and attrs['open'] not in (None, '', 'open'):
+            raise ValueError('Invalid toggle state')
         if tag == 'span' and 'class' in attrs and attrs['class'] not in NOTE_COLOR_CLASSES:
             raise ValueError('Working Note text color must use an allowed color token')
         if tag in ('td','th'):

@@ -191,6 +191,16 @@ def sections_view(params, path=None):
         owner = params.get("id")
         nb._node(con, owner)
         archived = str(params.get("archived") or "").lower() in ("1", "true")
+        import work_notebook_v37 as v37
+        if v37.ready(con):
+            result = v37.sections_view(con, owner, archived)
+            refs = [dict(row) for row in con.execute(
+                "SELECT p.id,p.title,p.owner_id,p.section_id,l.target_node_id "
+                "FROM work_note_page_links l JOIN work_note_pages p ON p.id=l.page_id "
+                "JOIN work_note_sections s ON s.id=p.section_id "
+                "WHERE l.target_node_id=? AND p.archived_at IS NULL AND s.archived_at IS NULL "
+                "ORDER BY p.updated_at DESC LIMIT 100", (owner,))]
+            return {**result, "linkedPages": refs}
         archived_clause = "IS NOT NULL" if archived else "IS NULL"
         sections = [dict(row) for row in con.execute(
             "SELECT * FROM work_note_sections WHERE owner_id=? AND archived_at " +
@@ -217,6 +227,9 @@ def pages_view(params, path=None):
         section = params.get("section") or ""
         if isinstance(section, list):
             section = section[0] if section else ""
+        if isinstance(section, str) and section.startswith("auto:"):
+            # V3.8 virtual Section: nothing is stored until its first Page is written.
+            return {"items": [], "total": 0, "limit": 40, "offset": 0, "sources": []}
         if section:
             nb._section(con, owner, section)
         archived = str(params.get("archived") or "").lower() in ("1", "true")
@@ -228,6 +241,13 @@ def pages_view(params, path=None):
         condition = "IS NOT NULL" if archived else "IS NULL"
         args = [owner]
         where = "p.owner_id=? AND p.archived_at " + condition + " AND s.archived_at IS NULL"
+        import work_notebook_v37 as v37
+        project = v37.ready(con)
+        if project:
+            # Project Notebook: a level sees Pages written for itself and its sub-levels.
+            source = params.get("source") or ""
+            owner_clause, args = v37.pages_where(con, owner, source if isinstance(source, str) else "")
+            where = owner_clause + " AND p.archived_at " + condition + " AND s.archived_at IS NULL"
         import work_notebook_v36 as v36
         if v36.ready(con):
             where += f" AND NOT EXISTS(SELECT 1 FROM {v36.DRAFT} d WHERE d.page_id=p.id) AND NOT EXISTS(SELECT 1 FROM {v36.TABLE} d WHERE d.page_id=p.id)"
@@ -243,9 +263,15 @@ def pages_view(params, path=None):
             "SELECT p.id,p.owner_id,p.section_id,p.title,p.position,p.revision,p.created_at,"
             "p.updated_at,p.legacy_id,t.timeline_date AS timelineDate" +
             join + "LEFT JOIN work_note_page_timeline t ON t.page_id=p.id "
-            "WHERE " + where + " ORDER BY p.position,p.id LIMIT ? OFFSET ?",
+            "WHERE " + where + (" ORDER BY p.updated_at DESC,p.id" if params.get("sort") == "updated" else " ORDER BY p.position,p.id") +
+            " LIMIT ? OFFSET ?",
             (*args, limit, offset))]
-        return {"items": rows, "total": total, "limit": limit, "offset": offset}
+        result = {"items": rows, "total": total, "limit": limit, "offset": offset}
+        if project:
+            v37.owner_labels(con, rows, owner)
+            if section and not archived:
+                result["sources"] = v37.page_sources(con, owner, section)
+        return result
 
 def archive_section(body, path=None):
     with nodes._writer(path) as con:
@@ -473,11 +499,17 @@ def page_view(params, path=None):
                               "AND old_note_id=?", (owner, params["note"])).fetchone()
             pid = old["page_id"] if old else ""
         page = nb._page(con, pid, active=False)
-        if page["owner_id"] != owner:
+        import work_notebook_v37 as v37
+        project = v37.ready(con)
+        if page["owner_id"] != owner and not (project and v37.page_visible(con, owner, page["owner_id"])):
             nb._err("Page does not belong to this Notebook", "notebook_owner_mismatch", 403)
         section = con.execute("SELECT id,title,updated_at,archived_at FROM work_note_sections "
-                              "WHERE id=? AND owner_id=?", (page["section_id"], owner)).fetchone()
+                              "WHERE id=? AND owner_id IN (?,?)",
+                              (page["section_id"], page["owner_id"],
+                               v37.root_of(con, page["owner_id"]) if project else page["owner_id"])).fetchone()
         result = nb._page_detail(con, page)
+        if project:
+            v37.owner_labels(con, [result], owner)
         result["pageArchived"] = bool(page["archived_at"])
         result["sectionArchived"] = bool(section and section["archived_at"])
         result["sectionUpdatedAt"] = section["updated_at"] if section else None

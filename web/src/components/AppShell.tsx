@@ -4,7 +4,8 @@ import '../styles/focus-workspace.css';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { L } from '../lib/labels';
 import { useLayout } from '../lib/layout';
-import { useAppPath } from '../lib/router';
+import { navigate, useAppPath } from '../lib/router';
+import { useNotifyState } from '../lib/notifications';
 import { readJson, writeJson } from '../lib/storage';
 import { nextTheme, useTheme } from '../lib/theme';
 import { STYLE_INFO, VISUAL_STYLES, useVisualStyle } from '../lib/visualStyle';
@@ -63,6 +64,7 @@ function clampPane(pane: Pane, requested: number, widths: PaneWidths, viewport: 
  */
 export function AppShell({ left, inspector, children, toolbarExtra, overlays, focus = false, fullWidthFocus = false }: Props) {
   const layout = useLayout();
+  const notify = useNotifyState();
   const appPath = useAppPath();
   const [todayOpen, setTodayOpen] = useState(false);
   const [zen, setZen] = useState(false);
@@ -189,14 +191,18 @@ export function AppShell({ left, inspector, children, toolbarExtra, overlays, fo
           </button>
           </div>
           <div className="toolbar-actions">
-          {toolbarExtra}
-          <button type="button" className="btn toolbar-action" aria-pressed={zen} aria-label={zen?'退出专注':'专注模式'} title="Focus mode" onClick={() => { setDrawer(null); setZen(!zen); }}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg><span className="toolbar-action-label">{zen ? '退出专注' : '专注模式'}</span></button>
           <FocusInbox />
           {focus && !location.pathname.match(/^\/app\/?$/) && <button type="button" className="btn toolbar-action" title="Today" aria-label="Today" aria-expanded={todayOpen && !zen} onClick={() => {setZen(false);setTodayOpen(!todayOpen || zen);}}><Icon name="week"/><span className="toolbar-action-label">Today</span></button>}
-          <IconMenu label="Appearance · 外观" icon="palette" align="end" items={[
+          {toolbarExtra}
+          {/* One quiet menu for view options: focus mode, reminders hint, theme, layout and style. */}
+          <IconMenu label="Appearance & view" icon="more" align="end" items={[
             { key: 'theme', label: L.themeButtonHint(THEME_LABELS[theme], THEME_LABELS[nextTheme(theme)]), onSelect: () => setTheme(nextTheme(theme)) },
-            ...UI_LAYOUTS.map(option => ({ key: 'layout-' + option, label: '布局 · ' + UI_LAYOUT_INFO[option].name, checked: uiLayout === option, onSelect: () => setUiLayout(option) })),
-            ...VISUAL_STYLES.map(style => ({ key: 'style-' + style, label: '风格 · ' + STYLE_INFO[style].name, checked: visualStyle === style, onSelect: () => setVisualStyle(style) })),
+            ...UI_LAYOUTS.map(option => ({ key: 'layout-' + option, label: 'Layout · ' + UI_LAYOUT_INFO[option].name, checked: uiLayout === option, onSelect: () => setUiLayout(option) })),
+            ...VISUAL_STYLES.map(style => ({ key: 'style-' + style, label: 'Style · ' + STYLE_INFO[style].name, checked: visualStyle === style, onSelect: () => setVisualStyle(style) })),
+            { key: 'zen', label: zen ? 'Exit focus mode' : 'Focus mode · hide side panels',
+              onSelect: () => { setDrawer(null); setZen(!zen); } },
+            ...(notify.permission !== 'granted' ? [{ key: 'notify', label: 'Reminders are off · turn on in Settings',
+              icon: 'bell-off' as const, onSelect: () => navigate('/settings') }] : []),
           ]}/>
           {!fullWidthFocus ? <button
             type="button"

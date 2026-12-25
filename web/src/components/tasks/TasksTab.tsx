@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { get } from '../../lib/api';
 import { localNow } from '../../lib/dates';
 import { emptyFilters, type TaskFilterState } from '../../lib/filters';
 import { useQuery } from '../../lib/queryCache';
-import { useRoute } from '../../lib/router';
-import type { NodeDTO, TasksView } from '../../lib/types';
+import { useAppPath, useRoute } from '../../lib/router';
+import type { NodeDTO, TaskRow, TasksView } from '../../lib/types';
 import { openQuickAdd } from '../../lib/ui';
 import { canHaveChild } from '../../lib/nodeForm';
 import { TasksBrowser, useTasksViewState } from './TasksBrowser';
@@ -15,8 +15,13 @@ export function tasksKey(nodeId: string, direct: boolean): string {
 }
 
 /** Tasks tab: a single `view=tasks` 拉取范围内全部 Task，过滤在客户端完成。 */
-export function TasksTab({ node }: { node: NodeDTO }) {
+export function TasksTab({ node, renderExpanded }: { node: NodeDTO;
+  /** V3.8 L2 page: direct L3 rows expand in place with this content. */
+  renderExpanded?: (task: TaskRow) => ReactNode }) {
   const [state, update] = useTasksViewState();
+  const path = useAppPath();
+  const [expandedId, setExpandedId] = useState<string | null>(
+    () => new URLSearchParams(path.split('?')[1] ?? '').get('task'));
   const [filters, setFilters] = useState<TaskFilterState>(emptyFilters);
   const route = useRoute();
   const focusId = route.name === 'node' ? route.focus : null;
@@ -41,7 +46,9 @@ export function TasksTab({ node }: { node: NodeDTO }) {
       view={focusId ? 'list' : state.view}
       onViewChange={(view) => update({ view })}
       directOnly={{ value: directOnly, onChange: (directOnly) => update({ directOnly }) }}
-      focusId={focusId}
+      focusId={focusId ?? (renderExpanded ? expandedId : null)}
+      {...(renderExpanded ? { expandedId, renderExpanded,
+        onToggleExpand: (id: string) => setExpandedId((current) => current === id ? null : id) } : {})}
       {...(canHaveChild(node.depth) && !node.archivedAt ? { onCreate: () => openQuickAdd('', node.id) } : {})}
     />
     {dialog}

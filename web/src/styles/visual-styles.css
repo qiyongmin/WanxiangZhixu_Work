@@ -28,36 +28,6 @@
 }
 
 /* Settings palette cards. They live in the existing settings route only. */
-.visual-style-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-  gap: var(--sp-3);
-}
-.visual-style-option {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  padding: var(--sp-2);
-  background: var(--surface);
-  border: 2px solid var(--border);
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  min-width: 0;
-}
-.visual-style-option:has(input:checked) {
-  border-color: var(--accent);
-  background: var(--accent-bg);
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-.visual-style-option:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.visual-style-option .visual-style-swatch {
-  height: 84px;
-  border-radius: var(--radius);
-  display: block;
-  overflow: hidden;
-  background-size: cover;
-  background-position: center top;
-}
 .visual-style-swatch[data-swatch="default"] { background: linear-gradient(115deg, var(--surface) 12%, var(--accent-bg) 64%, var(--accent)); }
 .visual-style-swatch[data-swatch="mountains"] {
   background-color: var(--style-mountains-swatch);
@@ -71,27 +41,12 @@
   background-color: var(--style-aurora-swatch);
   background-image: url('/app/visual-themes/aurora.svg');
 }
-.visual-style-option .visual-style-caption {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  font-weight: 700;
-  font-size: var(--fs-body);
-}
-.visual-style-option input { accent-color: var(--accent); }
-.visual-style-option .visual-style-description {
-  color: var(--text-muted);
-  font-size: var(--fs-compact);
-  padding-inline: var(--sp-1);
-}
 @media (max-width: 440px) {
   /* Reserve room for the new palette icon without altering page content. */
   .toolbar-brand-divider, .toolbar-brand-work { display: none; }
   .toolbar { padding-inline: var(--sp-2); }
-  .visual-style-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 340px) {
-  .visual-style-list { grid-template-columns: 1fr; }
   .toolbar-brand-chinese { font-size: var(--fs-h2); }
 }
 

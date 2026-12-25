@@ -10,6 +10,7 @@ import { AppLink } from '../AppLink';
 import { nodePath } from '../../lib/router';
 import { OverlayDialog } from '../OverlayDialog';
 import { DisclosureMenu } from '../Menu';
+import { showNotice } from '../../lib/notice';
 import { ShortcutIcon, visualShortcutKind } from './ShortcutIcon';
 
 const KINDS: Array<{ id: ResourceLinkKind; title: string; short: string }> = [
@@ -66,6 +67,8 @@ export function moveShortcut(items: ResourceLink[], sourceId: string, targetId: 
 /** L1-only metadata; never imports a local folder or connects to Microsoft APIs.
  * Every save uses node-update + baseRevision, preserving standard Work audit.
  */
+const CHIP_COUNT = 3;
+
 export function QuickAccess({ node, inherited = false }: { node: NodeDTO; inherited?: boolean }) {
   const announce = useAnnounce();
   const dragId = useRef<string | null>(null);
@@ -169,7 +172,9 @@ export function QuickAccess({ node, inherited = false }: { node: NodeDTO; inheri
       }
       announce('Requested Windows File Explorer on the computer running KB_Work.');
     } catch (err) {
-      setError(`Could not open this folder on the Windows host. ${err instanceof Error ? err.message : 'Please copy the path instead.'}`);
+      const message = `Could not open this folder on the Windows host. ${err instanceof Error ? err.message : 'Please copy the path instead.'}`;
+      setError(message);
+      showNotice(message);
     } finally { setOpening(null); }
   };
   const copyPath = async (path: string) => {
@@ -204,8 +209,19 @@ export function QuickAccess({ node, inherited = false }: { node: NodeDTO; inheri
   }, [node.id, editing, dirty]);
   useEffect(() => { notifyDraftChange(); }, [dirty]);
 
+  // V3.9 quiet header: the first shortcuts are small one-click chips; the rest live in the menu.
+  const chips = items.slice(0, CHIP_COUNT);
+  const rest = items.length - chips.length;
   return (
-    <DisclosureMenu className="compact-shortcuts"><summary><Icon name="folder" size={15}/> Quick Access</summary>
+    <span className="qa-inline">
+    {chips.map((item) => item.kind === 'folder'
+      ? <button type="button" key={item.id} className="qa-chip" data-shortcut-chip={item.id} title={`${item.title} · ${item.target}`}
+          disabled={busy || Boolean(opening)} onClick={() => void open(item.id)}>
+          <ShortcutIcon kind={item.kind} target={item.target}/><span>{item.title}</span></button>
+      : <a key={item.id} className="qa-chip" data-shortcut-chip={item.id} href={item.target} target="_blank" rel="noopener noreferrer"
+          title={`${item.title} · ${shortcutTypeLabel(item)}`}><ShortcutIcon kind={item.kind} target={item.target}/><span>{item.title}</span></a>)}
+    <DisclosureMenu className="compact-shortcuts"><summary aria-label="Quick Access" title="Quick Access">
+      {rest > 0 ? <span className="qa-more">+{rest}</span> : items.length ? <Icon name="more" size={15}/> : <><Icon name="folder" size={15}/><span className="qa-more">Links</span></>}</summary>
     <section className={inherited ? "l1-quick-access is-inherited" : "l1-quick-access"}
       aria-label={inherited ? "Inherited Quick Access" : "Quick Access"}>
       <div className="l1-shortcut-dock">
@@ -322,5 +338,6 @@ export function QuickAccess({ node, inherited = false }: { node: NodeDTO; inheri
           onClick={() => setError(null)}>×</button>
       </div> : null}
     </section></DisclosureMenu>
+    </span>
   );
 }

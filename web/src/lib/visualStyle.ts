@@ -10,10 +10,10 @@ export const VISUAL_STYLES = ['default', 'mountains', 'starship', 'aurora'] as c
 export type VisualStyle = (typeof VISUAL_STYLES)[number];
 
 export const STYLE_INFO: Record<VisualStyle, { name: string; description: string }> = {
-  default: { name: '当前默认', description: '保留现有万象知序 Work 界面' },
-  mountains: { name: '山海自然', description: '青绿远山 · 温润留白' },
-  starship: { name: '星舰探索', description: '深空远航 · 星际光影' },
-  aurora: { name: '极光柔彩', description: '紫蓝极光 · 轻盈柔和' },
+  default: { name: 'Default', description: 'The standard 万象知序 Work look' },
+  mountains: { name: 'Mountain & Sea', description: 'Green hills · soft whitespace' },
+  starship: { name: 'Starship', description: 'Deep space · starlight' },
+  aurora: { name: 'Aurora', description: 'Violet-blue aurora · light and soft' },
 };
 
 export function validateVisualStyle(value: unknown): VisualStyle | undefined {

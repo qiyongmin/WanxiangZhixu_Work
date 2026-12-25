@@ -55,8 +55,7 @@
   padding: 0;
   color: var(--text-muted);
 }
-.task-list,
-.cockpit-list {
+.task-list {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -194,13 +193,6 @@
   gap: var(--sp-2);
   align-items: flex-start;
 }
-.card-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-  color: var(--text-muted);
-  font-size: var(--fs-compact);
-}
 .drag-handle {
   flex: none;
   padding: var(--sp-1);
@@ -309,22 +301,6 @@
   margin-top: var(--sp-1);
 }
 /* Cockpit */
-.cockpit-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(var(--right-w-open), 1fr));
-  gap: var(--sp-4);
-}
-.cockpit-group {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: var(--sp-3);
-}
-.cockpit-group h2 {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  margin-top: 0;
-}
 .section-head {
   display: flex;
   flex-wrap: wrap;
@@ -425,6 +401,10 @@ dialog.modal-palette {
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--text);
+}
+.notice-action {
+  font-weight: 650;
+  color: var(--accent-text);
 }
 .remind-badge {
   margin-inline-start: var(--sp-1);

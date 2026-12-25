@@ -198,7 +198,7 @@ function ResourceCanvas({node,value,revision,onRevision,packageMode,packageRevis
     <div className="materials-v40-row"><div><strong>{value.title}</strong><small> {value.name} · {revision?'Historical':'Published'} Rev {revision??fileRev}</small></div><div className="materials-v40-row">
       <button className="btn" onClick={()=>setFull(v=>!v)}>{full?'Exit full screen':'Maximize'}</button>
       <OpenStorageLocation fileId={value.fileId} name={value.name}/>
-      <details className="material-tools"><summary className="btn">资源操作</summary><div>
+      <details className="material-tools"><summary className="btn">Resource actions</summary><div>
       <button className="btn" onClick={()=>void copy()}>Copy link</button>
       <button className="btn" onClick={()=>void copy(true)}>Copy pinned link</button>
       <button className="btn" onClick={()=>void quickAccess()}>Quick Access +</button>

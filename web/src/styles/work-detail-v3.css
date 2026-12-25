@@ -80,7 +80,6 @@
 }
 .materials-inline-preview .preview-extracted .preview-text { max-height: 73vh; }
 .materials-inline-preview .preview-stage.is-maximized .preview-frame { min-height: 0; height: 100%; }
-.materials-tab .material-list { min-width: 0; }
 @media (max-width: 780px) {
   .materials-inline-preview { padding: var(--sp-2); }
   .materials-preview-head h2 { font-size: var(--fs-body); }

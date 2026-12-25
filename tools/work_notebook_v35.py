@@ -30,7 +30,10 @@ ALLOWED = {
     "bulletList", "orderedList", "listItem", "taskList", "taskItem",
     "horizontalRule", "hardBreak", "table", "tableRow", "tableCell",
     "tableHeader", "image", "fileAttachment",
+    # V3.10 Quiet-style blocks
+    "callout", "details", "detailsSummary", "detailsContent",
 }
+CALLOUT_TONES = ("info", "tip", "warn", "danger", "note")
 MARKS = {"bold", "italic", "underline", "strike", "code", "highlight", "link", "textStyle", "noteColor"}
 DDL = (
     """CREATE TABLE IF NOT EXISTS work_note_v35_docs (
@@ -198,6 +201,14 @@ def _validate_json(raw):
                 _error("Unsupported code language")
         if kind == "taskItem" and type(att.get("checked", False)) is not bool:
             _error("Invalid task state")
+        if kind == "callout" and att.get("tone", "info") not in CALLOUT_TONES:
+            _error("Unsupported callout tone")
+        if kind == "details":
+            if type(att.get("open", True)) is not bool:
+                _error("Invalid toggle state")
+            kinds = [child.get("type") if isinstance(child, dict) else None for child in children]
+            if kinds != ["detailsSummary", "detailsContent"]:
+                _error("A toggle needs one summary and one content block")
         if kind in ("tableCell", "tableHeader"):
             for key in ("colspan", "rowspan"):
                 val = att.get(key, 1)
@@ -219,7 +230,7 @@ def _validate_json(raw):
         if kind in ("paragraph", "blockquote", "codeBlock", "bulletList", "orderedList",
                     "listItem", "taskList", "taskItem", "table", "tableRow", "tableCell",
                     "tableHeader", "horizontalRule", "hardBreak", "doc", "heading", "image",
-                    "fileAttachment"):
+                    "fileAttachment", "callout", "details", "detailsSummary", "detailsContent"):
             # Reject executable and arbitrary styling attributes; only known structural keys.
             allowed_attrs = {
                 "doc": set(), "heading": {"level", "blockId"},
@@ -227,6 +238,8 @@ def _validate_json(raw):
                 "image": {"src", "alt", "title", "caption", "width", "align", "height", "refId", "wrap"},
                 "fileAttachment": {"fileId", "refId", "name", "kind", "policy", "pinnedRevision", "mime"},
                 "taskItem": {"checked"}, "orderedList": {"start", "type"},
+                "callout": {"tone"}, "details": {"open"},
+                "detailsSummary": set(), "detailsContent": set(),
                 "bulletList": {"type"}, "listItem": set(), "taskList": set(),
                 "table": {"colwidth"}, "tableRow": {"height"},
                 "tableCell": {"colspan", "rowspan", "colwidth", "align", "background", "borderTop", "borderRight", "borderBottom", "borderLeft"},
@@ -328,6 +341,15 @@ def _render(node):
         return f"<li>{html.escape(box)}{contents}</li>"
     if kind == "blockquote":
         return f"<blockquote>{contents}</blockquote>"
+    if kind == "callout":
+        tone = attrs.get("tone") if attrs.get("tone") in CALLOUT_TONES else "info"
+        return f'<div data-callout="{tone}">{contents}</div>'
+    if kind == "details":
+        return ("<details open>" if attrs.get("open", True) else "<details>") + contents + "</details>"
+    if kind == "detailsSummary":
+        return f"<summary>{contents}</summary>"
+    if kind == "detailsContent":
+        return f"<div>{contents}</div>"
     if kind == "codeBlock":
         return "<pre><code>" + html.escape(_plain(node)) + "</code></pre>"
     if kind == "hardBreak":
@@ -418,6 +440,17 @@ def _markdown(node):
                 lines.append(" " * indent + prefix + _plain(child))
         elif kind == "blockquote":
             lines.append("> " + inline)
+        elif kind == "callout":
+            lines.append("> [!" + (att.get("tone") or "info") + "]")
+            for child in children:
+                emit(child, indent)
+        elif kind == "details":
+            for child in children:
+                if child.get("type") == "detailsSummary":
+                    lines.append("▸ " + _plain(child))
+                else:
+                    for inner in child.get("content", []):
+                        emit(inner, indent + 2)
         elif kind == "codeBlock":
             lines.extend(["```", _plain(n), "```"])
         elif kind == "horizontalRule":
@@ -611,6 +644,8 @@ def document_save(body, path=None, *, connection=None, historical_restore=False)
                     (page_id,encoded,new_rev,markdown,html_text,content_hash,now))
         con.execute("INSERT INTO work_note_v35_history VALUES(?,?,?,?,?)",
                     (page_id,new_rev,encoded,markdown,html_text))
+        import work_notebook_v39 as v39
+        v39.refresh_refs(con, page_id, html_text)
         before = {r["ref_id"]:(r["file_id"],r["kind"],r["policy"],r["pinned_revision"])
                   for r in con.execute("SELECT * FROM work_note_v35_refs WHERE page_id=?", (page_id,))}
         after = {ref[0]:(ref[1],ref[2],ref[3],ref[4]) for ref in refs}

@@ -1,20 +1,19 @@
-import { useMemo, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { get } from '../../lib/api';
 import { nodePath, navigate, useAppPath } from '../../lib/router';
 import { useQuery } from '../../lib/queryCache';
 import { sanitizeHtml } from '../../lib/sanitize';
-import { type NotesView, type MaterialsView, type NodeDTO, type TabId } from '../../lib/types';
+import { type MaterialsView, type NodeDTO, type TabId } from '../../lib/types';
 import { AppLink } from '../AppLink';
 import { Icon } from '../icons';
 import { previewTargetOf } from '../materials/MaterialsTab';
 import { MaterialsWorkspaceV4 as MaterialsTab } from '../materials/MaterialsWorkspaceV4';
 import { NotesTab } from '../notes/NotesTab';
 import { PreviewContent, type PreviewTarget } from '../preview/PreviewDrawer';
-import { TasksTab } from '../tasks/TasksTab';
+import { TaskDescription } from './ItemPanels';
+import { OutlinePage } from './OutlinePage';
 import { ActivityTab } from './ActivityTab';
 import { SummaryBlock } from './OverviewTab';
-import { Inspector } from '../inspector/Inspector';
-import { nearestWorkstream } from './WorkContextPanel';
 
 export function isFocusKind(kind: NodeDTO['kind']) {
   return kind === 'workstream' || kind === 'campaign' || kind === 'task' || kind === 'action';
@@ -23,78 +22,19 @@ const isTask = (node: NodeDTO) => node.kind === 'task' || node.kind === 'action'
 /** L3 is the last level for new work; historical L4 records stay accessible. */
 export const isTerminalL3 = (node: NodeDTO): boolean => isTask(node) && node.depth === 3;
 
-/** L2/L3 URL-backed tab strip. Existing canonical paths and keyboard navigation remain intact. */
-function FocusTabs({ node, tab }: { node: NodeDTO; tab: TabId }) {
-  const refs = useRef<Array<HTMLButtonElement | null>>([]);
-  const terminal = isTerminalL3(node);
-  const choices: TabId[] = terminal ? ['notes', 'materials'] : ['overview', 'notes', 'materials'];
-  const selectedTab = terminal && (tab === 'overview' || tab === 'tasks') ? 'notes' :
-    tab === 'tasks' ? 'overview' : tab;
-  const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    const index = Math.max(0, choices.indexOf(selectedTab));
-    let next = -1;
-    if (event.key === 'ArrowRight') next = (index + 1) % choices.length;
-    else if (event.key === 'ArrowLeft') next = (index - 1 + choices.length) % choices.length;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = choices.length - 1;
-    if (next < 0) return;
-    event.preventDefault();
-    navigate(nodePath(node.id, choices[next]!));
-    window.setTimeout(() => refs.current[next]?.focus(), 0);
-  };
-  return <div className="tabs focus-tabs" role="tablist" aria-label="Workstream and Task workspace tabs" onKeyDown={onKey}>
-    {choices.map((item, index) =>
-      <button type="button" role="tab" key={item} ref={(el) => { refs.current[index] = el; }}
-        id={`focus-tab-${item}`} className={selectedTab === item ? 'tab is-active' : 'tab'}
-        aria-selected={selectedTab === item} aria-controls="focus-tabpanel" tabIndex={selectedTab === item ? 0 : -1}
-        onClick={() => navigate(nodePath(node.id, item))}>{item === 'overview' ? 'Task Overview' : item === 'notes'?'Notes':'Materials'}</button>)}
-  </div>;
-}
-
-function AdditionalDetails({ node }: { node: NodeDTO }) {
-  return <details className="focus-additional-details" key={node.id}>
-    <summary><Icon name="settings" size={15}/> Additional Details
-      <span className="muted">Assignee · Reminders · Repeat · Tags · Links</span></summary>
-    <Inspector key={node.id} node={node} hideCore/>
-  </details>;
-}
-
-function SharedNotes({ node }: { node: NodeDTO }) {
-  const tree = useQuery<import('../../lib/types').TreeView>('tree',
-    (signal) => get('tree', {}, { signal }));
-  const owner = nearestWorkstream(node, tree.data);
-  const notes = useQuery<import('../../lib/types').NotesView>(`focus:shared-notes:${owner ?? 'none'}`,
-    (signal) => get('notes', { id: owner }, { signal }), { enabled: Boolean(owner) });
-  const items = notes.data?.items ?? [];
-  if (!owner || !items.length) return null;
-  return <details className="focus-shared-notes">
-    <summary>Workstream shared Notes ({items.length}) · read-only here</summary>
-    <nav aria-label="Shared Workstream Notes">
-      {items.map((entry) => <AppLink key={entry.id} to={nodePath(owner, 'notes')+'?note='+encodeURIComponent(entry.id)}>
-        {entry.title || 'Untitled Note'}
-      </AppLink>)}
-    </nav>
-  </details>;
-}
-
-
 function WorkstreamBrief({ node }: { node: NodeDTO }) {
   const sanitized = node.summary.html ? sanitizeHtml(node.summary.html) : null;
   return (
     <details className="focus-brief">
-      <summary><Icon name="overview" size={17} /> Workstream brief
-        <span className="muted">{node.summary.text || node.description ? 'View details & edit' : 'Not written yet · add a brief'}</span>
+      <summary><Icon name="overview" size={17} /> Brief
+        <span className="muted">{node.summary.text ? 'View & edit' : 'Not written yet'}</span>
       </summary>
-      {node.description ? <p>{node.description}</p> : null}
       {sanitized?.ok ? <div className="summary-html" dangerouslySetInnerHTML={{ __html: sanitized.html }} /> : null}
       <SummaryBlock node={node}/>
     </details>
   );
 }
 
-function SectionTitle({title,desc}:{title:string;desc?:string}) {
-  return <div className="focus-section-head"><h2>{title}</h2>{desc ? <span className="muted">{desc}</span> : null}</div>;
-}
 function CentralMaterialPreview({ node, refId }: { node: NodeDTO; refId: string }) {
   const query = useQuery<MaterialsView>(`materials:${node.id}:${node.revision}`,
     (signal) => get<MaterialsView>('materials', { id: node.id }, { signal }));
@@ -121,89 +61,59 @@ function CentralMaterialPreview({ node, refId }: { node: NodeDTO; refId: string 
     </section>
   );
 }
-function FocusTask({ node, tab, preview }: { node: NodeDTO; tab: TabId; preview: string | null }) {
-  const terminal = isTerminalL3(node);
-  const other = terminal && (tab === 'overview' || tab === 'tasks') ? 'notes' :
-    tab === 'tasks' ? 'overview' : tab;
-  const notes = useQuery<NotesView>(`notes:${node.id}:${node.revision}`,
-    (signal)=>get<NotesView>('notes',{id:node.id},{signal}), {enabled:other==='overview'});
-  const notebookStatus=useQuery<{ready:boolean}>('notebook-status',
-    signal=>get('notebook-status',{}, {signal}), {enabled:other==='overview'});
-  const pageSummary=useQuery<{total:number}>('notebook-pages:summary:'+node.id,
-    signal=>get('notebook-pages',{id:node.id,limit:0},{signal}),
-    {enabled:other==='overview'&&Boolean(notebookStatus.data?.ready)});
-  const noteCount=notebookStatus.data?.ready ? (pageSummary.data?.total??0) :
-    notes.data ? (notes.data.items.length || (notes.data.legacyNote ? 1 : 0)) : 0;
-  return (
-    <div className="focus-task" data-focus-role="task">
-      {preview ? <CentralMaterialPreview node={node} refId={preview} /> : null}
-      {!preview && other === 'activity' ? <ActivityTab node={node}/> : null}
-      {!preview && other === 'materials' ? <MaterialsTab node={node}/> : null}
-      {!preview && other === 'overview' ? <>
-        {node.description ? <details className="focus-task-brief" open>
-          <summary>Task Brief</summary><p>{node.description}</p>
-        </details> : <p className="focus-inline-empty">No Task Brief · use title More to add a description.</p>}
-        <section aria-label="Sub-Tasks">
-          <SectionTitle title="Sub-Tasks" desc="Tasks nested under this work item"/>
-          {node.childCount ? <TasksTab node={node}/> :
-            <p className="focus-inline-empty">No Sub-Tasks · use + in the title to create one.</p>}
-        </section>
-        <section className="focus-notes-summary" aria-label="Notes summary">
-          <span><Icon name="list" size={16}/> Notes <strong>{noteCount}</strong></span>
-          <AppLink className="btn" to={nodePath(node.id,'notes')}>Open Notes</AppLink>
-        </section>
-        <AdditionalDetails node={node}/>
-      </> : null}
-      {/* One writable Notes editor, mounted only on its Notes tab.
-          Draft Guard blocks navigation away while the editor is dirty. */}
-      {!preview && other === 'notes' ? <div className="focus-notes-workspace" aria-label="Task Notes Workspace">
-        {!terminal ? <SectionTitle title="Working Notes" desc="Your primary workspace · explicitly save changes"/> : null}
-        <NotesTab node={node} focused/>
-        <SharedNotes node={node}/>
-      </div> : null}
-    </div>
-  );
-}
-function FocusWorkstream({ node, tab, preview }: { node: NodeDTO; tab: TabId; preview: string | null }) {
-  const other = tab === 'activity' ? 'activity' : tab === 'notes' ? 'notes' : tab === 'materials' ? 'materials' : 'overview';
-  return (
-    <div className="focus-workstream" data-focus-role="workstream">
-      {preview ? <CentralMaterialPreview node={node} refId={preview}/> : null}
-      {!preview && other === 'activity' ? <ActivityTab node={node}/> : null}
-      {!preview && other === 'materials' ? <MaterialsTab node={node}/> : null}
-      <div hidden={Boolean(preview) || other !== 'overview'}>
-          <section id="focus-workstream-tasks" aria-label="All Tasks">
-            <SectionTitle title="All Tasks"/>
-            <TasksTab node={node}/>
-          </section>
-          <WorkstreamBrief node={node}/>
-          <AdditionalDetails node={node}/>
-      </div>
-      <div className="focus-notes-workspace" hidden={Boolean(preview) || other !== 'notes'} aria-label="Workstream Notes Workspace">
-        <SectionTitle title="Workstream Notes" desc="Notes belonging to this Workstream"/>
-        <NotesTab node={node} focused/>
-      </div>
-    </div>
-  );
-}
-
 /** Role-aware main area. AppShell still owns the real 3 columns, no nested grid. */
 export function FocusWorkspace({ node, tab, quickAccess }: { node: NodeDTO; tab: TabId; quickAccess?: ReactNode }) {
   const path = useAppPath();
   const params = new URLSearchParams(path.split('?')[1] ?? '');
   const preview = params.get('preview');
-  const task = isTask(node);
-  return (
-    <section className="focus-workspace" data-focus-kind={task ? 'task' : 'workstream'}
-      data-terminal-l3={isTerminalL3(node) ? "true" : undefined}>
+  if (isTerminalL3(node)) return <TaskDocument node={node} tab={tab} preview={preview} quickAccess={quickAccess}/>;
+  return <ItemPage node={node} tab={tab} preview={preview} quickAccess={quickAccess}/>;
+}
 
-      <div className="workspace-tab-tools"><FocusTabs node={node} tab={tab}/>{quickAccess}</div>
-      <div id="focus-tabpanel" role="tabpanel"
-        aria-labelledby={tab==='activity'?undefined:`focus-tab-${isTerminalL3(node)&&(tab==='tasks'||tab==='overview')?'notes':tab==='tasks'?'overview':tab}`}
-        aria-label={tab==='activity'?'Activity / Revision history':undefined} className="focus-tab-content">
-        {task ? <FocusTask node={node} tab={tab} preview={preview}/> :
-          <FocusWorkstream node={node} tab={tab} preview={preview}/>}
-      </div>
+/**
+ * V3.9 L2 page (and older deeper items): one page, no tabs.
+ * Outline of tasks on the left; the selected task, or this item, on the right
+ * (its notes and files come from the L1 project Notebook / Library).
+ */
+function ItemPage({ node, tab, preview, quickAccess }: { node: NodeDTO; tab: TabId; preview: string | null; quickAccess?: ReactNode }) {
+  const task = isTask(node);
+  if (preview) return <section className="focus-workspace item-page"><CentralMaterialPreview node={node} refId={preview}/></section>;
+  if (tab === 'activity') return <section className="focus-workspace item-page">
+    <AppLink className="btn" to={nodePath(node.id)}>← Back to {node.title}</AppLink>
+    <ActivityTab node={node}/></section>;
+  return <section className="focus-workspace item-page" data-focus-kind={task ? 'task' : 'workstream'} data-focus-role={task ? 'task' : 'workstream'}>
+    {quickAccess ? <div className="workspace-tab-tools">{quickAccess}</div> : null}
+    <OutlinePage node={node} extra={!task ? <WorkstreamBrief node={node}/> : null}/>
+  </section>;
+}
+
+/**
+ * L3 Task as one page: description, then the Task's own Notes, then Materials.
+ * No tab switching; old /notes and /materials URLs land on the same page.
+ */
+function TaskDocument({ node, tab, preview, quickAccess }: { node: NodeDTO; tab: TabId; preview: string | null; quickAccess?: ReactNode }) {
+  const materials = useRef<HTMLDetailsElement>(null);
+  // Materials load only when opened, so the Task page stays light.
+  const [materialsOpen, setMaterialsOpen] = useState(tab === 'materials');
+  useEffect(() => {
+    if (tab === 'materials') {
+      setMaterialsOpen(true);
+      materials.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [tab]);
+  if (preview) return <section className="focus-workspace task-document"><CentralMaterialPreview node={node} refId={preview}/></section>;
+  if (tab === 'activity') return <section className="focus-workspace task-document"><ActivityTab node={node}/></section>;
+  return <section className="focus-workspace task-document" data-focus-kind="task" data-terminal-l3="true">
+    {quickAccess ? <div className="workspace-tab-tools">{quickAccess}</div> : null}
+    <TaskDescription node={node}/>
+    <section className="task-doc-notes" aria-label="Task Notes">
+      <h2 className="task-doc-heading">Notes</h2>
+      <NotesTab node={node} focused/>
     </section>
-  );
+    <details ref={materials} className="task-doc-materials" open={materialsOpen}
+      onToggle={(event) => setMaterialsOpen(event.currentTarget.open)}>
+      <summary className="task-doc-heading">Materials</summary>
+      {materialsOpen ? <MaterialsTab node={node}/> : null}
+    </details>
+  </section>;
 }

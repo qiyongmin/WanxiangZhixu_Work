@@ -33,27 +33,27 @@ export function FileVersionTools({ fileId, pinnedRevision, openInitially = false
   return <section className="file-version-tools" aria-label="Read-only version history">
     {!openInitially ? <button type="button" className="btn file-history-toggle"
       aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
-      <Icon name="history" size={15}/> {expanded ? '收起版本历史' : '版本历史'}
+      <Icon name="history" size={15}/> {expanded ? 'Hide version history' : 'Version history'}
     </button> : null}
     {expanded ? <div className="file-version-history">
-      {problem ? <p role="alert" className="error-text">历史记录不可用：{problem}</p> : null}
+      {problem ? <p role="alert" className="error-text">History unavailable: {problem}</p> : null}
       {detail ? <>
         <div className="file-version-current">
           <strong>{detail.displayName ?? detail.name} · {detail.businessVersion ?? 'Current'}</strong>
-          <span className="muted">当前 Revision {detail.revision} · {formatSize(detail.size)} · 只读</span>
-          {pinnedRevision != null ? <span className="muted">该 Material 固定于历史 Revision {pinnedRevision}</span> : null}
+          <span className="muted">Current revision {detail.revision} · {formatSize(detail.size)} · Read-only</span>
+          {pinnedRevision != null ? <span className="muted">This material is pinned to revision {pinnedRevision}</span> : null}
           {onCopyRevision?<button type="button" className="btn" onClick={()=>onCopyRevision(detail.revision)}>Pin & Copy R{detail.revision}</button>:null}
         </div>
         <div className="file-version-list">
           {detail.versions.length ? detail.versions.map((v) => <div key={v.revision} className="file-version-row">
             <div><strong>Revision {v.revision}</strong><span className="muted">{when(v.at)} · {formatSize(v.size)} · {v.source}{v.locked ? ' · Protected' : ''}</span></div>
             <a className="btn" download href={`/api/file-hub/file?id=${encodeURIComponent(fileId)}&revision=${v.revision}&mode=download`}>
-              <Icon name="download" size={15}/> 下载历史原件
+              <Icon name="download" size={15}/> Download this revision
             </a>
             {onCopyRevision?<button className="btn" type="button" onClick={()=>onCopyRevision(v.revision)}>Pin & Copy R{v.revision}</button>:null}
-          </div>) : <p className="muted">暂无历史版本。直接在存储目录修改原件后，系统将记录新 Revision。</p>}
+          </div>) : <p className="muted">No earlier versions. Editing the original in its storage folder records a new revision.</p>}
         </div>
-      </> : !problem ? <p role="status" className="muted">正在读取版本历史…</p> : null}
+      </> : !problem ? <p role="status" className="muted">Loading version history…</p> : null}
     </div> : null}
   </section>;
 }

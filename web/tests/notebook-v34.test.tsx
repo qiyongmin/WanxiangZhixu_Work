@@ -68,22 +68,20 @@ describe('Notes V3.4 · Unified Sections and Vertical Stream',()=>{
   it('replaces three top-level tabs with protected OneNote Journal and compact Pages/Timeline',async()=>{
     mock();window.history.replaceState(null,'','/app/n/ws/notes');
     const c=render(<NotesTab node={owner} focused/>);await flush(15);
-    const tabs=c.querySelector('.notebook-v34-tabs')!;
-    expect(tabs.textContent).toContain('Journal / Timeline');
-    expect(tabs.querySelectorAll('button')[0]?.textContent).toContain('Journal');
+    const tree=c.querySelector('.nq-tree')!;
+    // V3.10: the Journal is the first row of the notebook tree.
+    expect(tree.querySelector('.nq-section-row')?.textContent).toContain('Journal');
     expect(c.querySelector('.notebook-view-switch')).toBeNull();
     expect(c.querySelectorAll('.note-editor')).toHaveLength(1);
     expect(c.querySelector('.notebook-v34-linked-toggle')).not.toBeNull();
     expect(c.textContent).not.toContain('Project Timeline');
-    const heading=c.querySelector('.notebook-section-heading')!;
-    expect(heading.querySelector('.notebook-section-tabs')).not.toBeNull();
-    expect(heading.querySelector('button[aria-label="Section actions"]')).not.toBeNull();
+    // The protected Journal has no Section actions; ordinary Sections do.
+    expect(tree.querySelector('button[aria-label="Section actions: Journal / Timeline"]')).toBeNull();
+    expect(tree.querySelector('button[aria-label="Section actions: Work Report"]')).not.toBeNull();
     const actions=c.querySelector('.notebook-v34-topline .notebook-top-utilities')!;
     expect(Array.from(actions.querySelectorAll('button')).map(b=>b.textContent))
-      .toEqual(['记入 Journal','New Event']);
+      .toEqual(['Add to Journal','New Event']);
     expect(c.querySelector('button[aria-label="New Page"]')).toBeNull();
-    click(c.querySelector('button[aria-label="Section actions"]')!);
-    expect(c.textContent).toContain('Journal is fixed and protected');
   });
 
   it('shows Journal Vertical Stream and paired/event cards without duplicate Page entries',async()=>{
@@ -120,9 +118,8 @@ describe('Notes V3.4 · Unified Sections and Vertical Stream',()=>{
     const c=render(<NotesTab node={owner} focused/>);await flush(16);
     expect(c.querySelector('.notebook-linked-view')).toBeNull();
     expect(c.querySelector('.notebook-v34-linked-list')).not.toBeNull();
-    click(c.querySelector('button[aria-label="Section actions"]')!);
-    click(Array.from(c.querySelectorAll<HTMLButtonElement>('.notebook-section-menu button'))
-      .find(b=>b.textContent==='Archived Sections')!);
+    click(Array.from(c.querySelectorAll<HTMLButtonElement>('.nq-side-foot button'))
+      .find(b=>b.textContent?.includes('Archived sections'))!);
     await flush(12);
     expect(c.textContent).toContain('Past Reports');
     click(Array.from(c.querySelectorAll<HTMLButtonElement>('.notebook-v34-archived-sections button'))
@@ -136,7 +133,7 @@ describe('Notes V3.4 · Unified Sections and Vertical Stream',()=>{
     vi.spyOn(window,'prompt').mockReturnValue('Work Report');
     vi.spyOn(window,'confirm').mockReturnValue(true);
     const c=render(<NotesTab node={owner} focused/>);await flush(17);
-    click(c.querySelector('button[aria-label="Section actions"]')!);
+    click(c.querySelector('button[aria-label="Section actions: Work Report"]')!);
     click(Array.from(c.querySelectorAll<HTMLButtonElement>('.notebook-section-menu button'))
       .find(b=>b.textContent?.includes('Delete Section Permanently'))!);
     await flush(15);
@@ -182,7 +179,7 @@ describe('Notes V3.4 · Unified Sections and Vertical Stream',()=>{
     vi.spyOn(window,'prompt').mockReturnValue('Wrong name');
     const confirm=vi.spyOn(window,'confirm').mockReturnValue(true);
     const c=render(<NotesTab node={owner} focused/>);await flush(17);
-    click(c.querySelector('button[aria-label="Section actions"]')!);
+    click(c.querySelector('button[aria-label="Section actions: Work Report"]')!);
     click(Array.from(c.querySelectorAll<HTMLButtonElement>('.notebook-section-menu button'))
       .find(b=>b.textContent?.includes('Delete Section Permanently'))!);
     await flush(12);
@@ -195,7 +192,7 @@ describe('Notes V3.4 · Unified Sections and Vertical Stream',()=>{
     const server=mock();window.history.replaceState(null,'','/app/n/ws/notes');
     vi.spyOn(window,'prompt').mockReturnValue('Work reports updated');
     const c=render(<NotesTab node={owner} focused/>);await flush(14);
-    const button=Array.from(c.querySelectorAll<HTMLButtonElement>('.notebook-v34-tabs button'))
+    const button=Array.from(c.querySelectorAll<HTMLButtonElement>('.nq-section-row .nq-row-main'))
       .find(b=>b.textContent==='Work Report')!;
     button.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
     await flush(10);

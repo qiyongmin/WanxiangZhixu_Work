@@ -48,19 +48,6 @@
   background:var(--accent-bg);
   border-color:var(--precision-line);
 }
-:root[data-ui-layout="precision"] .toolbar-ui-layout-menu > button{
-  color:var(--accent-text);
-  background:var(--precision-tint);
-  border:1px solid var(--precision-line);
-}
-:root[data-ui-layout="precision"] .toolbar-ui-layout-menu .menu{
-  min-width:220px;
-}
-:root[data-ui-layout="precision"] .toolbar-ui-layout-menu .menu [role="menuitemradio"][aria-checked="true"]{
-  color:var(--accent-text);
-  background:var(--accent-bg);
-  font-weight:750;
-}
 :root[data-ui-layout="precision"] .main-col{
   padding:0 var(--sp-2) var(--sp-2);
 }
@@ -147,35 +134,6 @@
   font-weight:730;
   letter-spacing:.045em;
   text-transform:none;
-}
-:root[data-ui-layout="precision"] .cockpit-clarity .kpi-strip{
-  gap:var(--sp-2);
-  margin-bottom:var(--sp-4);
-}
-:root[data-ui-layout="precision"] .cockpit-clarity .kpi-strip .clarity-kpi{
-  min-height:98px;
-  border-radius:var(--precision-radius);
-  box-shadow:none;
-  padding:var(--sp-3) var(--sp-4);
-  gap:var(--sp-1);
-  border-color:var(--precision-line);
-  transition:border-color .15s ease,background-color .15s ease;
-}
-:root[data-ui-layout="precision"] .cockpit-clarity .kpi-strip .clarity-kpi:hover{
-  transform:none;
-  border-color:var(--accent);
-  background:var(--precision-tint);
-  box-shadow:none;
-}
-:root[data-ui-layout="precision"] .cockpit-clarity .kpi-strip .clarity-kpi .kpi-value{
-  font-size:clamp(var(--fs-kpi),2.8vw,var(--fs-clarity-kpi));
-  font-weight:760;
-  letter-spacing:-.025em;
-}
-:root[data-ui-layout="precision"] .cockpit-clarity .kpi-strip .clarity-kpi .kpi-label{
-  text-transform:none;
-  letter-spacing:0;
-  font-weight:700;
 }
 :root[data-ui-layout="precision"] .cockpit-clarity .clarity-kpi-icon{
   width:29px;height:29px;flex-basis:29px;
@@ -287,24 +245,6 @@
 :root[data-ui-layout="precision"] .l1-project-canvas{
   gap:var(--sp-2);
 }
-:root[data-ui-layout="precision"] .l1-project-canvas .l1-canvas-metrics{
-  gap:var(--sp-2);
-}
-:root[data-ui-layout="precision"] .l1-project-canvas .l1-canvas-metrics > span{
-  min-height:67px;
-  padding:var(--sp-3);
-  background:var(--surface);
-  border:1px solid var(--precision-line);
-  border-radius:var(--precision-radius);
-  box-shadow:none;
-}
-:root[data-ui-layout="precision"] .l1-project-canvas .l1-canvas-metrics > span:first-child.has-attention{
-  background:color-mix(in srgb,var(--st-blocked-bg) 20%,var(--surface));
-  border-inline-start:3px solid var(--st-blocked-fg);
-}
-:root[data-ui-layout="precision"] .l1-project-canvas .l1-project-brief{
-  border-radius:var(--precision-radius);
-}
 :root[data-ui-layout="precision"] .l1-project-canvas .l1-canvas-content{
   border-color:var(--precision-line);
   border-radius:var(--precision-radius);
@@ -319,7 +259,6 @@
   font-weight:780;
   font-size:var(--fs-tree-section);
 }
-:root[data-ui-layout="precision"] .node-detail-focus .focus-tabs,
 :root[data-ui-layout="precision"] .l1-project-canvas .l1-canvas-tabs{
   border:0;
   border-bottom:1px solid var(--precision-line);
@@ -328,7 +267,6 @@
   gap:var(--sp-4);
   box-shadow:none;
 }
-:root[data-ui-layout="precision"] .node-detail-focus .focus-tabs .tab,
 :root[data-ui-layout="precision"] .l1-project-canvas .l1-canvas-tabs .l1-panel-button{
   border:0;
   border-radius:0;
@@ -341,54 +279,11 @@
   background:transparent;
   box-shadow:none;
 }
-:root[data-ui-layout="precision"] .node-detail-focus .focus-tabs .tab.is-active,
 :root[data-ui-layout="precision"] .l1-project-canvas .l1-canvas-tabs .l1-panel-button.is-active{
   color:var(--accent-text);
   font-weight:780;
   background:transparent;
   box-shadow:inset 0 -2px 0 var(--accent);
-}
-:root[data-ui-layout="precision"] .l1-project-canvas .l1-canvas-workstreams{
-  border:1px solid var(--precision-line);
-  border-radius:var(--precision-radius);
-  box-shadow:none;
-  gap:var(--sp-3);
-  padding:var(--sp-3);
-}
-:root[data-ui-layout="precision"] .l1-project-canvas .l1-canvas-workstreams h2{
-  font-size:var(--fs-brand-mobile);
-  font-weight:760;
-  margin:0;
-}
-:root[data-ui-layout="precision"] .l1-project-canvas .l1-canvas-workstream-grid{
-  border-color:var(--precision-line);
-  gap:var(--sp-1);
-}
-:root[data-ui-layout="precision"] .l1-project-canvas .l1-canvas-workstream-card{
-  min-height:54px;
-  border-radius:var(--precision-radius);
-  border:1px solid var(--precision-line);
-  border-inline-start:3px solid var(--accent);
-  background:var(--surface);
-  padding:var(--sp-2) var(--sp-3);
-}
-:root[data-ui-layout="precision"] .l1-project-canvas .l1-canvas-workstream-card:hover{
-  background:var(--precision-tint);
-}
-:root[data-ui-layout="precision"] .focus-metrics{
-  gap:var(--sp-2);
-}
-:root[data-ui-layout="precision"] .focus-metric{
-  min-height:68px;
-  border-radius:var(--precision-radius);
-  box-shadow:none;
-}
-:root[data-ui-layout="precision"] .focus-attention{
-  border-radius:var(--precision-radius);
-  box-shadow:none;
-}
-:root[data-ui-layout="precision"] .focus-attention-list li{
-  border-bottom:1px solid var(--border-soft);
 }
 :root[data-ui-layout="precision"] .task-table .task-list-head{
   background:var(--bg-subtle);
@@ -662,15 +557,8 @@
   }
 }
 @media(max-width:650px){
-  :root[data-ui-layout="precision"] .cockpit-clarity .kpi-strip .clarity-kpi{
-    min-height:96px;padding:var(--sp-3);
-  }
   :root[data-ui-layout="precision"] .cockpit-clarity .clarity-task{
     min-height:52px;
-  }
-  :root[data-ui-layout="precision"] .l1-project-canvas .l1-canvas-metrics > span{
-    min-height:67px;
-    padding:var(--sp-2);
   }
   :root[data-ui-layout="precision"] .l1-project-canvas .l1-canvas-content{
     padding:var(--sp-2);
@@ -715,12 +603,10 @@
   :root[data-ui-layout="precision"] .main-scroll{
     padding:var(--sp-2);
   }
-  :root[data-ui-layout="precision"] .l1-project-canvas .l1-canvas-tabs,
-  :root[data-ui-layout="precision"] .node-detail-focus .focus-tabs{
+  :root[data-ui-layout="precision"] .l1-project-canvas .l1-canvas-tabs{
     gap:var(--sp-2);
   }
-  :root[data-ui-layout="precision"] .l1-project-canvas .l1-canvas-tabs .l1-panel-button,
-  :root[data-ui-layout="precision"] .node-detail-focus .focus-tabs .tab{
+  :root[data-ui-layout="precision"] .l1-project-canvas .l1-canvas-tabs .l1-panel-button{
     font-size:var(--fs-compact);
     padding-inline:var(--sp-1);
   }

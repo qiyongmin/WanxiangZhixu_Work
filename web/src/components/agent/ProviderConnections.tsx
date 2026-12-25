@@ -7,7 +7,7 @@ export const PROVIDERS:readonly Provider[]=[
   {id:'openai',label:'OpenAI / ChatGPT',subtitle:'OpenAI API Platform',homepage:'https://platform.openai.com/docs',interface:'Responses API'},
   {id:'anthropic',label:'Anthropic / Claude',subtitle:'Claude API',homepage:'https://platform.claude.com/docs/en/api/overview',interface:'Messages API'},
   {id:'gemini',label:'Google / Gemini',subtitle:'Google AI Studio',homepage:'https://ai.google.dev/gemini-api/docs',interface:'Interactions API'},
-  {id:'glm',label:'GLM / 智谱',subtitle:'BigModel 开放平台',homepage:'https://docs.bigmodel.cn/',interface:'OpenAI-compatible / GLM API'},
+  {id:'glm',label:'GLM / 智谱',subtitle:'BigModel Open Platform',homepage:'https://docs.bigmodel.cn/',interface:'OpenAI-compatible / GLM API'},
   {id:'kimi',label:'Kimi / Moonshot',subtitle:'Moonshot AI',homepage:'https://platform.kimi.com/docs',interface:'Moonshot API'},
 ];
 

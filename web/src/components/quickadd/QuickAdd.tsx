@@ -7,12 +7,14 @@ import { fieldReasons, parentChoices } from '../../lib/nodeForm';
 import { useQuery } from '../../lib/queryCache';
 import { navigate, nodePath, useRoute } from '../../lib/router';
 import type { NodeResult, TreeNode, TreeView } from '../../lib/types';
+import { readJson, writeJson } from '../../lib/storage';
 import { closeQuickAdd, useUi } from '../../lib/ui';
 import { useAnnounce } from '../announce';
 import { ModalDialog } from '../ModalDialog';
 
 export const TITLE_MIN = 1;
 export const TITLE_MAX = 200;
+const LAST_PARENT_KEY = 'quickadd-last-parent';
 
 /** 标题去除首尾空白后的长度必须为 1–200（按 Unicode 码点）。 */
 export function titleProblem(raw: string): string | null {
@@ -82,7 +84,13 @@ function QuickAddForm({ initialTitle, presetParent, mode = 'task', presetParentK
     };
     return all.filter(option=>within(option.id));
   },[tree.data,projectRootId]);
-  const wanted = presetParent ?? (route.name === 'node' ? route.id : '');
+  // Default parent: the explicit preset, else the page you are on (an L3 Task hands over to its
+  // parent, since Tasks stop at L3), else the parent you used last time.
+  const routeNode = route.name === 'node' ? tree.data?.nodes.find((item) => item.id === route.id) : undefined;
+  const contextual = route.name === 'node'
+    ? (options.some((item) => item.id === route.id) ? route.id : routeNode?.parentId ?? '') : '';
+  const lastUsed = readJson(LAST_PARENT_KEY, (value) => typeof value === 'string' ? value : undefined, '');
+  const wanted = presetParent ?? (contextual || (mode === 'task' ? lastUsed : ''));
   const initialParent = options.some((item) => item.id === wanted) ? wanted : '';
   const [parentId, setParentId] = useState(initialParent);
   const [parentTouched, setParentTouched] = useState(false);
@@ -98,6 +106,7 @@ function QuickAddForm({ initialTitle, presetParent, mode = 'task', presetParentK
     if (!parentTouched && parentId === '' && initialParent !== '') setParentId(initialParent);
   }, [initialParent, parentId, parentTouched]);
   const [title, setTitle] = useState(initialTitle);
+  const [dueDate, setDueDate] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -117,8 +126,11 @@ function QuickAddForm({ initialTitle, presetParent, mode = 'task', presetParentK
     try {
       // Contextual "+" uses the valid structural kind. Explicit New Task and
       // keyboard/palette flows remain strictly kind=task (never action).
-      const result = await post<NodeResult>('node-create', { kind, parentId, title: title.trim() });
+      const result = await post<NodeResult>('node-create', {
+        kind, parentId, title: title.trim(), ...(kind === 'task' && dueDate ? { dueDate } : {}),
+      });
       afterWrite(result.node);
+      writeJson(LAST_PARENT_KEY, parentId);
       announce(`${L2.quickAddDone}: ${result.node.title}`);
       closeQuickAdd();
       if (mode === 'child') navigate(nodePath(result.node.id));
@@ -181,6 +193,10 @@ function QuickAddForm({ initialTitle, presetParent, mode = 'task', presetParentK
           {errors.parentId ? <p className="field-error error-text">{errors.parentId}</p> : null}
           {options.length === 0 && tree.status === 'success' ? <p className="muted">{L2.quickAddNoParent}</p> : null}
         </div>
+        {kind === 'task' ? <div className="field">
+          <label htmlFor={`${uid}-due`}>Due date <span className="muted">(optional)</span></label>
+          <input id={`${uid}-due`} type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)}/>
+        </div> : null}
         {failure ? (
           <p role="alert" className="error-text">
             {failure}

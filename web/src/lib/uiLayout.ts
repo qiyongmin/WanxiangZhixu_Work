@@ -10,8 +10,8 @@ export const UI_LAYOUTS = ['classic', 'precision'] as const;
 export type UiLayout = (typeof UI_LAYOUTS)[number];
 
 export const UI_LAYOUT_INFO: Record<UiLayout, { name: string; description: string }> = {
-  classic: { name: '当前默认 (Classic)', description: '完整保留原有 KB_Work 界面与操作方式' },
-  precision: { name: 'Precision Workspace', description: '统一对齐、紧凑任务和舒适阅读空间' },
+  classic: { name: 'Default (Classic)', description: 'The original KB_Work layout and controls' },
+  precision: { name: 'Precision Workspace', description: 'Aligned layout, compact tasks and comfortable reading space' },
 };
 
 export function validateUiLayout(value: unknown): UiLayout | undefined {

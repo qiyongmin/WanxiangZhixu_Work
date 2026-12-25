@@ -1,7 +1,6 @@
 /* KB_Work V3 · unified cockpit board, Done timeline and Agent audit.
  * Consistent KBW tokens; card actions always visible on touch and keyboard.
  * No five-column Done lane, Notes badges or overlapping action controls. */
-.toolbar-title { max-width: min(55vw, 390px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cockpit-board { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .board-filterbar {
   display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap;
@@ -50,10 +49,6 @@
 .kanban-card .drag-handle {
   position: static; flex: 0 0 auto; padding: var(--sp-1); width: 23px; height: 23px;
   opacity: .65; border: 0; order: 2; margin-inline-start: auto;
-}
-.kanban-card-kind {
-  font-size: var(--fs-compact); color: var(--text-muted);
-  letter-spacing: .055em; text-transform: uppercase;
 }
 .kanban-card .card-complete {
   display: grid; place-items: center; width: 30px; height: 30px; flex: 0 0 30px;
@@ -173,8 +168,6 @@
   .toolbar { width: 100%; min-width: 0; gap: 0; padding-inline: var(--sp-1); overflow: hidden; }
   .toolbar .notify-status { display: none; }
   .toolbar .btn { flex: 0 0 auto; }
-  .toolbar .toolbar-spacer { flex: 1 1 auto; min-width: 0; }
-  .toolbar-title { flex: 0 1 auto; max-width: 35vw; min-width: 0; padding-inline: var(--sp-1); font-size: var(--fs-compact); }
   .cockpit, .cockpit .section-head { min-width: 0; max-width: 100%; }
   .cockpit > .section-head .form-actions { min-width: 0; flex: 1 1 auto; max-width: 100%; flex-wrap: wrap; gap: var(--sp-1); }
   .cockpit > .section-head .segmented { min-width: 0; max-width: 100%; }

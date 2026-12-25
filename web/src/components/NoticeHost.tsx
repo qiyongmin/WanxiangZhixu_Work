@@ -10,6 +10,12 @@ export function NoticeHost() {
       {notices.map((notice) => (
         <div className="notice" key={notice.id}>
           <span>{notice.text}</span>
+          {notice.action ? (
+            <button type="button" className="btn notice-action" onClick={() => {
+              dismissNotice(notice.id);
+              void notice.action?.run();
+            }}>{notice.action.label}</button>
+          ) : null}
           <button type="button" className="btn btn-icon" aria-label={L2.dismiss} onClick={() => dismissNotice(notice.id)}>
             <span aria-hidden="true">×</span>
           </button>

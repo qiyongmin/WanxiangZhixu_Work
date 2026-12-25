@@ -23,18 +23,18 @@ export function SettingsPage(){
     <header className="settings-page-heading">
       <div><span className="settings-kicker">WORKSPACE PREFERENCES</span>
         <h1 id="page-title">{L.settingsTitle}</h1>
-        <p className="muted">应用信息、外观与工作区设置，集中在一个页面。</p></div>
+        <p className="muted">App information, appearance and workspace settings in one place.</p></div>
       <nav className="settings-tools" aria-label="Workspace tools"><AppLink className="btn" to="/files"><Icon name="folder"/> Files</AppLink><AppLink className="btn" to="/agent/access"><Icon name="plug"/> Agent Access</AppLink></nav>
     </header>
     <section className="settings-about-card" aria-label="About">
-      <div className="settings-section-kicker">ABOUT · 关于</div>
+      <div className="settings-section-kicker">ABOUT</div>
       <AboutDetails/>
     </section>
     <section className="settings-appearance-card" aria-labelledby="settings-appearance">
       <div className="settings-section-title">
         <Icon name="palette" size={19}/>
         <div><h2 id="settings-appearance">Appearance</h2>
-        <p className="muted">界面布局、视觉风格与主题明暗独立切换；任务、笔记和资料保持不变。</p></div>
+        <p className="muted">Layout, visual style and light/dark theme switch independently; tasks, notes and materials stay unchanged.</p></div>
       </div>
       <div className="settings-theme-line settings-layout-line" role="group" aria-label="UI Layout">
         <span className="settings-control-caption">UI Layout</span>
@@ -48,7 +48,7 @@ export function SettingsPage(){
             {value===uiLayout?<Icon name="check" size={14}/>:null}
           </label>)}
         </div>
-        <span className="muted">每台设备独立记住选择，切换不改变工作数据。</span>
+        <span className="muted">Each device remembers its own choice. Switching does not change work data.</span>
       </div>
       <div className="settings-theme-line" role="group" aria-label="Theme">
         <span className="settings-control-caption">Theme</span>

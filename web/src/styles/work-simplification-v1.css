@@ -36,39 +36,9 @@
 .inline-property-error span,.inline-property-confirm span{flex:1 1 230px}
 .focus-workspace{padding-top:0;min-width:0;max-width:100%}
 /* L3 is a compact Notes-first leaf workspace, not a second Task dashboard. */
-.focus-workspace[data-terminal-l3="true"] .focus-notes-workspace{padding-top:var(--sp-1)}
-.node-detail-focus,.node-detail-focus .focus-tab-content,.focus-workstream,.focus-task{min-width:0;max-width:100%}
-.node-detail-focus .focus-tabs{width:100%;min-width:0;max-width:100%;overflow-x:auto}
-.focus-workstream .tasks-browser,.focus-task .tasks-browser{max-width:100%;min-width:0;overflow-x:auto}
-.node-detail-focus .focus-tabs{margin-top:var(--sp-2)}
-.node-detail-focus .focus-tabs .menu-wrap{margin-inline-start:auto;align-self:center}
-.node-detail-focus .focus-tabs .focus-more-active .btn{background:var(--accent-bg);color:var(--accent-text)}
-.focus-additional-details{margin:var(--sp-3) 0;border:1px solid var(--border);border-radius:var(--radius-lg);
- background:var(--bg-subtle);padding:var(--sp-2) var(--sp-3)}
-.focus-additional-details>summary{display:flex;align-items:center;gap:var(--sp-2);cursor:pointer;font-size:var(--fs-compact);
- font-weight:700;min-height:32px}
-.focus-additional-details>summary .muted{font-size:var(--fs-compact);font-weight:400;margin-inline-start:auto}
-.focus-additional-details>.inspector{max-width:100%;padding:var(--sp-3);border-top:1px solid var(--border);margin-top:var(--sp-2)}
-.focus-metrics{display:flex;align-items:center;flex-wrap:wrap;gap:var(--sp-2);margin:var(--sp-2) 0 var(--sp-3)}
-.focus-metric{padding:var(--sp-2) var(--sp-3);flex-direction:row;align-items:baseline;gap:var(--sp-2);
- box-shadow:none;min-width:0;border-radius:var(--radius)}
-.focus-metric strong{font-size:var(--fs-h2)}
-.focus-attention{margin:0 0 var(--sp-3)}
-.focus-attention.is-empty{padding:0;border:0;background:transparent}
-.focus-attention.is-empty details{font-size:var(--fs-compact);color:var(--text-muted);padding:var(--sp-2) 0}
-.focus-attention.is-empty summary{cursor:pointer}
+.node-detail-focus,.focus-workstream{min-width:0;max-width:100%}
+.focus-workstream .tasks-browser{max-width:100%;min-width:0;overflow-x:auto}
 .focus-workstream #focus-workstream-tasks{margin:var(--sp-2) 0}
-.focus-inline-empty{padding:var(--sp-2) 0;color:var(--text-muted);font-size:var(--fs-compact)}
-.focus-task-brief{margin:var(--sp-2) 0 var(--sp-3)}
-.focus-task-brief>summary{cursor:pointer;font-weight:750}
-.focus-task-brief p{margin:var(--sp-2) 0 0;white-space:pre-wrap}
-.focus-notes-summary{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);
- padding:var(--sp-3);margin:var(--sp-3) 0;border:1px solid var(--border);
- border-radius:var(--radius-lg);background:var(--bg-subtle)}
-.focus-notes-summary>span{display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-compact)}
-.focus-notes-summary .btn{white-space:nowrap}
-.l1-selection-actions .inline-node-property-list{justify-content:flex-end}
-.l1-inline-properties .inspector{max-width:none}
 @media(max-width:780px){
  .node-title-row .inline-node-properties{flex:1 1 100%}
  .inline-property-chip{min-height:42px}
@@ -76,15 +46,9 @@
    position:fixed;top:clamp(88px,25vh,205px);left:12px;right:12px;
    min-width:0;max-width:none;width:auto;max-height:calc(100dvh - 120px);overflow:auto;z-index:1000;
  }
- .focus-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
- .focus-metric{padding:var(--sp-2)}
- .focus-additional-details>summary{flex-wrap:wrap}
- .focus-additional-details>summary .muted{margin:0}
- .l1-selection-actions .inline-node-property-list{justify-content:flex-start}
 }
 @media(max-width:400px){
  .inline-node-property-list{gap:var(--sp-1)}
  .inline-property-chip{padding:var(--sp-1) var(--sp-2)}
  .inline-property-label{font-size:var(--fs-compact)}
- .focus-metrics{gap:var(--sp-1)}
 }

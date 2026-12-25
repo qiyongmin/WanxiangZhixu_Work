@@ -61,7 +61,7 @@ describe('Prompt Notebook V2',()=>{
     expect(root.textContent).toContain('Vibe Coding');
     expect(root.textContent).toContain('Documentation & Presentation');
     expect(root.textContent).toContain('Research & Analysis');
-    expect(root.textContent).toContain('没有符合条件的 Prompt');
+    expect(root.textContent).toContain('No prompts match the filters');
   });
   it('lists prompts with role/timing and searchable text',async()=>{
     items=[sample];

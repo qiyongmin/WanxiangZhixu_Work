@@ -102,7 +102,6 @@
 }
 
 /* Level navigation: primary destinations must be discoverable on first visit. */
-.node-detail-focus .focus-tabs,
 .l1-project-canvas .l1-canvas-tabs {
   border:1px solid var(--border-strong);
   border-bottom:3px solid var(--accent);
@@ -112,7 +111,6 @@
   box-shadow:var(--shadow-sm);
   gap:var(--sp-2);
 }
-.node-detail-focus .focus-tabs .tab,
 .l1-project-canvas .l1-canvas-tabs .l1-panel-button {
   min-width:115px;
   min-height:48px;
@@ -125,63 +123,22 @@
   box-shadow:var(--shadow-sm);
   padding-inline:var(--sp-4);
 }
-.node-detail-focus .focus-tabs .tab:hover,
 .l1-project-canvas .l1-canvas-tabs .l1-panel-button:hover {
   border-color:var(--accent);
   color:var(--accent-text);
 }
-.node-detail-focus .focus-tabs .tab.is-active,
 .l1-project-canvas .l1-canvas-tabs .l1-panel-button.is-active {
   border-color:var(--accent);
   background:var(--accent-bg);
   color:var(--accent-text);
   box-shadow:inset 0 -3px var(--accent);
 }
-.node-detail-focus .focus-tabs .menu-wrap,
 .l1-project-canvas .l1-canvas-tabs .menu-wrap{margin-inline-start:auto}
 
 /* L1 Workstreams: meaningful parent heading and one-column child outline. */
-.l1-project-canvas .l1-canvas-workstreams{
-  gap:var(--sp-4);
-  border-color:var(--border-strong);
-}
-.l1-project-canvas .l1-canvas-workstreams .l1-overline{
-  color:var(--accent-text);
-  font-size:var(--fs-compact);
-  font-weight:800;
-}
-.l1-project-canvas .l1-canvas-workstreams h2{
-  font-size:var(--fs-title);
-  font-weight:850;
-  color:var(--text);
-  margin:var(--sp-2) 0;
-}
-.l1-project-canvas .l1-canvas-workstream-grid{
-  display:grid;
-  grid-template-columns:minmax(0,1fr);
-  gap:var(--sp-2);
-  margin-inline-start:var(--sp-4);
-  border-inline-start:2px solid var(--border-strong);
-  padding-inline-start:var(--sp-3);
-}
-.l1-project-canvas .l1-canvas-workstream-card{
-  width:100%;
-  min-height:58px;
-  border-inline-start:3px solid var(--accent);
-  padding:var(--sp-3);
-}
-.l1-project-canvas .l1-canvas-workstream-card strong{
-  font-size:var(--fs-body);
-  font-weight:800;
-}
 @media(max-width:650px){
-  .node-detail-focus .focus-tabs .tab,
   .l1-project-canvas .l1-canvas-tabs .l1-panel-button {
     min-width:100px;min-height:45px;
-  }
-  .l1-project-canvas .l1-canvas-workstream-grid{
-    margin-inline-start:var(--sp-2);
-    padding-inline-start:var(--sp-2);
   }
 }
 

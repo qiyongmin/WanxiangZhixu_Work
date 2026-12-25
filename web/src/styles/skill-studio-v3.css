@@ -1,5 +1,4 @@
 /* Skill Studio: inherit all Work theme tokens, no separate theme. */
-.skill-origin-filter{margin-bottom:12px}
 .resources-cards.skill-list-layout{grid-template-columns:1fr}
 .skill-list-layout .resources-card{min-height:0}
 .skill-file-workspace{display:grid;grid-template-columns:minmax(170px,24%) minmax(0,1fr);gap:12px;align-items:start;margin:12px 0}

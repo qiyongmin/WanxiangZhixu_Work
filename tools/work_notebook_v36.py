@@ -91,6 +91,10 @@ def _queue_index(con,p):
 
 def ensure_general(con,owner):
     """Default ordinary Section; preserve customized names and archived choices."""
+    import work_notebook_v37 as v37
+    if v37.ready(con):
+        # Project Notebook: only the L1 root owns ordinary Sections.
+        return v37.general_section(con,nb._node(con,owner)[1])['id']
     existing=con.execute("SELECT id FROM work_note_sections WHERE owner_id=? AND (role='general' OR lower(trim(title))='general') ORDER BY CASE WHEN role='general' THEN 0 ELSE 1 END, position,id LIMIT 1",(owner,)).fetchone()
     if existing:return existing['id']
     return nb._section_create(con,owner,'General','general',migrating=True)['id']
@@ -228,6 +232,8 @@ def timeline(params,path=None):
             if scope=='workstreams' and not (event_owner==owner or (len(chain)==2 and chain[0]==owner and index.rows[event_owner]['kind'] in ('workstream','campaign'))): continue
             if scope=='descendants' and owner not in chain: continue
             if params.get('source') and params['source']!=e['owner_id']: continue
+            # V3.8: an item and everything below it (e.g. an L2 and its L3s).
+            if params.get('under') and params['under'] not in chain: continue
             if params.get('kind') and params['kind']!=e['kind']: continue
             if params.get('from') and e['event_date']<params['from']: continue
             if params.get('to') and e['event_date']>params['to']: continue
@@ -349,6 +355,20 @@ def event_save(body,path=None,*,connection=None,historical_restore=False):
         else:
             con.execute('UPDATE work_note_events SET title=?,kind=?,event_date=?,event_time=?,timezone=?,instant_utc=?,revision=revision+1,updated_at=? WHERE id=?',(title,kind,day,time,tz,instant,nb._stamp(),eid))
         _links(con,eid,owner,pid,body)
+        retag=body.get('ownerId')
+        if retag and retag!=owner:
+            # V3.8 level tag: the Event (and its body page) move to another level of the same L1.
+            nb._same_root(con,owner,retag)
+            journal=nb._find_or_create(con,retag,'journal','Journal')
+            current=nb._page(con,pid);rev=current['revision']+1;stamp=nb._stamp()
+            con.execute('UPDATE work_note_pages SET owner_id=?,section_id=?,revision=?,updated_at=? WHERE id=?',(retag,journal['id'],rev,stamp,pid))
+            con.execute('INSERT INTO work_note_page_revisions VALUES(?,?,?,?,?,?,?)',(pid,rev,current['title'],current['html'],'user','notebook:v38-level-tag',stamp))
+            doc=v35._doc_row(con,pid)
+            if doc:
+                con.execute('UPDATE work_note_v35_docs SET source_revision=? WHERE page_id=?',(rev,pid))
+                con.execute('INSERT INTO work_note_v35_history VALUES(?,?,?,?,?)',(pid,rev,doc['json_text'],doc['markdown_text'],doc['html_text']))
+            con.execute('UPDATE work_note_events SET owner_id=?,updated_at=? WHERE id=?',(retag,stamp,eid))
+            owner=retag
         # Maintain the legacy date projection without overwriting old revisions.
         pg=nb._page(con,pid)
         if v34._date_get(con,pid)!=day:

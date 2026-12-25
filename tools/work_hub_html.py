@@ -159,6 +159,10 @@ class _Sanitizer(HTMLParser):
                 if isinstance(token,str) and work_hub_notes.TABLE_BORDER_TOKEN.fullmatch(token):
                     safe += ' %s="%s"' % (key,token)
             self.out.append("<%s%s>" % (tag, safe))
+        elif tag == "div" and dict(attrs).get("data-callout") in work_hub_notes.CALLOUT_TONES:
+            self.out.append('<div data-callout="%s">' % dict(attrs)["data-callout"])
+        elif tag == "details" and "open" in dict(attrs):
+            self.out.append("<details open>")
         else:
             self.out.append("<%s>" % tag)
         self.stack.append(tag)

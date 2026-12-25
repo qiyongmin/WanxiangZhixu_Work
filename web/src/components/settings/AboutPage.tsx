@@ -34,7 +34,7 @@ export function AboutDetails() {
         <div><dt>Build ID</dt><dd>{build?.sourceHash?.slice(0, 12) ?? 'Unavailable'}</dd></div>
         <div><dt>License</dt><dd>To be defined</dd></div>
       </dl>
-      {loadError ? <p className="muted" role="status">构建信息当前不可用。</p> : null}
+      {loadError ? <p className="muted" role="status">Build information is currently unavailable.</p> : null}
     </section>
   </div>;
 }
@@ -42,7 +42,7 @@ export function AboutDetails() {
 /** Legacy /settings/about bookmarks remain valid. Settings now embeds About directly. */
 export function AboutPage() {
   return <section className="page settings-single-page" aria-labelledby="page-title">
-    <p><AppLink to="/settings">‹ 返回 Settings</AppLink></p>
+    <p><AppLink to="/settings">‹ Back to Settings</AppLink></p>
     <h1 id="page-title">About</h1>
     <AboutDetails/>
   </section>;

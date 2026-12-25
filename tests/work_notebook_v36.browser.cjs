@@ -187,7 +187,7 @@ const wait=async(fn,label)=>{
         const download=dialog.getByRole('link',{name:'Download original'});
         assert.ok((await download.getAttribute('href')).includes('revision='+mail.attrs.pinnedRevision));
         await dialog.getByText(/Outlook MSG/).waitFor();
-        await dialog.getByRole('button',{name:/Windows 打开文件/}).click();
+        await dialog.getByRole('button',{name:/Open in Windows/}).click();
         await wait(()=>posted,'native request');
         assert.deepEqual(posted,{fileId:mail.attrs.fileId,expectedRevision:mail.attrs.pinnedRevision});
         await dialog.getByRole('button',{name:'Close attachment'}).click();

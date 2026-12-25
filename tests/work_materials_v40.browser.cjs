@@ -36,14 +36,14 @@ const wait=async(fn,label)=>{
     const gallery=page.locator('.material-gallery').first();
     await gallery.waitFor();
     const sizes=[];
-    for(const name of ['大画廊','中画廊','小画廊']){
+    for(const name of ['Large gallery','Medium gallery','Small gallery']){
       await page.getByRole('button',{name,exact:true}).click();
       sizes.push(await gallery.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length));
     }
     assert.ok(sizes[0]<=sizes[1]&&sizes[1]<=sizes[2],'Smaller gallery must show at least as many columns');
     await page.reload();
     await page.locator('.materials-library-compact[data-gallery-size=small]').waitFor();
-    await page.locator('summary[aria-label="管理"]').click();
+    await page.locator('summary[aria-label="Manage"]').click();
     await page.getByRole('button',{name:'HTML Resource Studio',exact:true}).click();
     await page.getByRole('complementary',{name:'Resource Explorer'}).waitFor();
     await page.locator('.materials-v40-candidate,.materials-v40-resource').first().waitFor();

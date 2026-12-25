@@ -18,7 +18,7 @@ const api=async(ctx,view,params={})=>{
   const input=page.getByLabel('Choose new Material file');
   for(const [name,body] of [['QA_Design_V1.html','<h1>V1 original</h1>'],['QA_Design_V2.html','<h1>V2 original</h1>']]){
    await input.setInputFiles({name,mimeType:'text/html',buffer:Buffer.from(body)});
-   await page.getByText('文件已安全入库并关联当前层级。',{exact:true}).waitFor({timeout:20000});
+   await page.getByText('File stored and linked to this level.',{exact:true}).waitFor({timeout:20000});
   }
   const family=page.locator('.material-family-card');
   await family.waitFor({timeout:15000});
@@ -37,10 +37,10 @@ const api=async(ctx,view,params={})=>{
   assert.match(page.url(),new RegExp(f.members[0].fileId));
   await page.goto(route);
   await page.locator('.material-family-card').waitFor();
-  await page.getByRole('searchbox',{name:'搜索 Materials'}).fill('QA_Design_V1.html');
+  await page.getByRole('searchbox',{name:'Search Materials'}).fill('QA_Design_V1.html');
   await page.waitForTimeout(600);
   assert.match(await page.locator('.material-family-card .material-compact-name').innerText(),/V1/);
-  await page.getByRole('searchbox',{name:'搜索 Materials'}).fill('');
+  await page.getByRole('searchbox',{name:'Search Materials'}).fill('');
   await page.waitForTimeout(600);
   for(const width of [1440,820,390,320]){
    await page.setViewportSize({width,height:900});
@@ -54,9 +54,9 @@ const api=async(ctx,view,params={})=>{
   assert.equal(appearance.bg,'rgb(103, 65, 181)');
   assert.equal(appearance.fg,'rgb(255, 255, 255)');
   assert.ok(appearance.height<=24);
-  await page.getByLabel('管理',{exact:true}).click();
+  await page.getByLabel('Manage',{exact:true}).click();
   await page.getByRole('button',{name:'Document Families',exact:true}).click();
-  await page.getByRole('button',{name:'整个系列移入回收站…',exact:true}).click();
+  await page.getByRole('button',{name:'Move whole series to trash…',exact:true}).click();
   let retired;
   for(let i=0;i<80;i++){
     retired=await api(ctx,'material-family-list');

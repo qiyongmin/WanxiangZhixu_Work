@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import { daysOverdue, isOverdue } from '../../lib/dates';
 import { L2 } from '../../lib/labels';
 import { nodePath } from '../../lib/router';
@@ -23,14 +23,18 @@ interface Props {
   onStatusChange?: (task: TaskRow, to: Status) => void;
   inlineDue?: boolean;
   sourceLinks?: boolean;
+  /** V3.8 L2 page: the row expands in place to show the L3's description, notes and files. */
+  expanded?: boolean;
+  onToggleExpand?: (id: string) => void;
+  children?: ReactNode;
 }
 
 /** List row (React.memo): title, Status (quick change), Priority, Due_Date, counters, parent path, Tags, overdue flag. */
-export const TaskRowItem = memo(function TaskRowItem({ task, today, active, focused, onActivate, onStatusChange, inlineDue, sourceLinks }: Props) {
+export const TaskRowItem = memo(function TaskRowItem({ task, today, active, focused, onActivate, onStatusChange, inlineDue, sourceLinks, expanded, onToggleExpand, children }: Props) {
   const overdue = isOverdue(task.dueDate, task.status, today);
   return (
     <li
-      className={['task-row', active ? 'is-active' : '', focused ? 'is-focused' : ''].filter(Boolean).join(' ')}
+      className={['task-row', active ? 'is-active' : '', focused ? 'is-focused' : '', expanded ? 'is-expanded' : ''].filter(Boolean).join(' ')}
       data-task-id={task.id}
       data-nav-id={task.id}
       data-active={active ? 'true' : undefined}
@@ -38,9 +42,16 @@ export const TaskRowItem = memo(function TaskRowItem({ task, today, active, focu
       onClick={() => onActivate?.(task.id)}
     >
       <div className="task-main">
+        {onToggleExpand ? <button type="button" className="task-expand" aria-expanded={Boolean(expanded)}
+          aria-label={(expanded ? 'Collapse ' : 'Expand ') + task.title}
+          onClick={(event) => { event.stopPropagation(); onToggleExpand(task.id); }}>
+          <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={15} />
+        </button> : null}
+        {onToggleExpand ? <button type="button" className="task-title task-title-toggle"
+          onClick={(event) => { event.stopPropagation(); onToggleExpand(task.id); }}>{task.title}</button> :
         <AppLink to={nodePath(task.id)} className="task-title">
           {task.title}
-        </AppLink>
+        </AppLink>}
         {task.unconfirmed > 0 ? <UnconfirmedBadge /> : null}
         {overdue ? (
           <span className="flag flag-overdue">
@@ -56,10 +67,11 @@ export const TaskRowItem = memo(function TaskRowItem({ task, today, active, focu
       </div>
       <div className="task-cell task-cell-status">
         <span className="task-mobile-label">Status</span>
-        <StatusBadge status={task.status} />
+        {/* One status control per row: the select carries the status colour itself. */}
         {onStatusChange ? (
           <select
-            className="status-select"
+            className="status-select status-select-tinted"
+            data-status={task.status}
             aria-label={`${L2.changeStatus}: ${task.title}`}
             value={task.status}
             onChange={(event) => onStatusChange(task, event.target.value as Status)}
@@ -70,7 +82,7 @@ export const TaskRowItem = memo(function TaskRowItem({ task, today, active, focu
               </option>
             ))}
           </select>
-        ) : null}
+        ) : <StatusBadge status={task.status} />}
       </div>
       <div className="task-cell task-cell-priority">
         <span className="task-mobile-label">Priority</span>
@@ -93,6 +105,7 @@ export const TaskRowItem = memo(function TaskRowItem({ task, today, active, focu
         <TagList tags={task.tags} />
         {task.assignee ? <span className="muted" title={L2.fieldAssignee}>{task.assignee}</span> : null}
       </div>
+      {expanded && children ? <div className="task-inline" onClick={(event) => event.stopPropagation()}>{children}</div> : null}
     </li>
   );
 });

@@ -56,6 +56,8 @@ interface Entry {
   sourceId?: string;
   sourceTitle?: string;
   sourceLevel?: number;
+  sourceOrder?: number;
+  sourceParentTitle?: string | null;
   missing?: boolean;
   createdAt?: string | number | null;
   description?: string;
@@ -79,6 +81,8 @@ function materialEntry(item: MaterialItem): Entry {
     sourceId: item.sourceNodeId,
     sourceTitle: item.sourceTitle,
     sourceLevel: item.sourceLevel,
+    sourceOrder: item.sourceOrder,
+    sourceParentTitle: item.sourceParentTitle,
     missing: item.missing,
     createdAt: item.createdAt,
     description: item.description,
@@ -101,6 +105,8 @@ function fileEntry(ref: FileHubRef): Entry {
     sourceId: ref.sourceNodeId,
     sourceTitle: ref.sourceTitle,
     sourceLevel: ref.sourceLevel,
+    sourceOrder: ref.sourceOrder,
+    sourceParentTitle: ref.sourceParentTitle,
     missing: ref.missing,
     createdAt: ref.createdAt,
     purpose: ref.purpose ?? ref.relation,
@@ -120,6 +126,10 @@ interface Group {
   entries: Entry[];
   sourceId?: string;
   inherited: boolean;
+  /** L1 project view: linked at a sub-level (L2/L3). Read-only here, managed at its owner. */
+  descendant?: boolean;
+  parentTitle?: string | null;
+  order?: number;
 }
 
 export function materialGroups(node: Pick<NodeDTO, 'depth'>, data: MaterialsView): Group[] {
@@ -129,7 +139,7 @@ export function materialGroups(node: Pick<NodeDTO, 'depth'>, data: MaterialsView
   const directIds = new Set(direct.map((entry) => entry.fileId).filter(Boolean));
   direct.push(...(data.fileHubRefs ?? []).filter((ref) => !directIds.has(ref.fileId)).map(fileEntry));
   const groups: Group[] = [{
-    key: 'direct', level: node.depth, title: '当前层级直接关联',
+    key: 'direct', level: node.depth, title: 'Linked at this level',
     inherited: false, entries: direct,
   }];
   const inherited = (data.inherited ?? []).map(materialEntry);
@@ -149,6 +159,24 @@ export function materialGroups(node: Pick<NodeDTO, 'depth'>, data: MaterialsView
     owners.set(entry.sourceId, group);
   }
   groups.push(...[...owners.values()].sort((a, b) => b.level - a.level));
+  // L1 project view: one group per sub-level owner, in tree order (each L2, then its L3s).
+  const below = (data.descendants ?? []).map(materialEntry);
+  const belowIds = new Set(below.map((entry) => `${entry.sourceId}:${entry.fileId}`));
+  below.push(...(data.descendantFileHubRefs ?? [])
+    .filter((ref) => !belowIds.has(`${ref.sourceNodeId}:${ref.fileId}`)).map(fileEntry));
+  const subOwners = new Map<string, Group>();
+  for (const entry of below) {
+    if (!entry.sourceId) continue;
+    const group = subOwners.get(entry.sourceId) ?? {
+      key: 'below:' + entry.sourceId, level: entry.sourceLevel ?? node.depth + 1,
+      title: entry.sourceTitle ?? 'Sub-level item', sourceId: entry.sourceId,
+      inherited: true, descendant: true, parentTitle: entry.sourceParentTitle ?? null,
+      order: entry.sourceOrder ?? 0, entries: [],
+    };
+    group.entries.push(entry);
+    subOwners.set(entry.sourceId, group);
+  }
+  groups.push(...[...subOwners.values()].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)));
   return groups;
 }
 
@@ -175,7 +203,7 @@ export function MaterialsTab({ node }: { node: NodeDTO }) {
     if (fileInput.current) fileInput.current.value = '';
     setError(null);
     if (file.size > MAX_UPLOAD_BYTES || file.size === 0) {
-      setError('文件必须非空且不能超过 100 MB。'); return;
+      setError('The file must not be empty and must be 100 MB or smaller.'); return;
     }
     setBusy(true);
     let uploaded = false;
@@ -188,13 +216,13 @@ export function MaterialsTab({ node }: { node: NodeDTO }) {
       });
       afterWrite(linked.node);
       invalidate('filehub:'); invalidate('materials:');
-      announce('文件已新增到当前 L' + node.depth + ' 的 Materials。');
+      announce('File added to L' + node.depth + ' Materials.');
     } catch (failure) {
       setError(uploaded
-        ? '文件已安全入库，但关联当前层级失败；原件已保留，请刷新后重新关联。' + describeError(failure)
+        ? 'The file was stored, but linking it to this level failed. The original is kept; refresh and link it again. ' + describeError(failure)
         : (failure instanceof ApiError && failure.status === 409
-          ? '存储目录已有同名文件；请通过「在目录中打开」处理已有原件，不会自动覆盖。'
-          : '新增文件失败：' + describeError(failure)));
+          ? 'A file with this name already exists in the storage folder. Use "Open storage location" to handle the existing original; it is never overwritten automatically.'
+          : 'Failed to add file: ' + describeError(failure)));
     } finally {
       setBusy(false);
     }
@@ -203,7 +231,7 @@ export function MaterialsTab({ node }: { node: NodeDTO }) {
   const addLink = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
-    if (!HTTP_URL.test(url.trim())) { setError('只接受 http/https 链接。'); return; }
+    if (!HTTP_URL.test(url.trim())) { setError('Only http/https links are accepted.'); return; }
     setError(null); setBusy(true);
     try {
       const result = await post<NodeResult>('material-add', {
@@ -213,8 +241,8 @@ export function MaterialsTab({ node }: { node: NodeDTO }) {
       afterWrite(result.node);
       invalidate('materials:');
       setLinkOpen(false); setUrl(''); setLinkTitle('');
-      announce('链接已添加到当前层级。');
-    } catch (failure) { setError('添加链接失败：' + describeError(failure)); }
+      announce('Link added to this level.');
+    } catch (failure) { setError('Failed to add link: ' + describeError(failure)); }
     finally { setBusy(false); }
   };
 
@@ -246,7 +274,7 @@ export function MaterialsTab({ node }: { node: NodeDTO }) {
       setRemoved((previous) => new Set(previous).add(entry.key));
       setSelected(null);
       setRemoving(null);
-      announce('已解除当前层级关联；存储目录中的原文件没有删除。');
+      announce('Unlinked from this level. The original file in the storage folder was not deleted.');
     } catch (failure) {
       const message = `Remove association failed: ${describeError(failure)}`;
       setError(message); announce(message);
@@ -288,8 +316,8 @@ export function MaterialsTab({ node }: { node: NodeDTO }) {
           <button type="button" className="material-compact-name" title={entry.title}
             disabled={!target} onClick={() => target && choose(entry, 'preview')}>{entry.title}</button>
           <span className="material-compact-meta">
-            {formatMaterialCreatedAt(entry.createdAt) ? <time title="添加时间（当前设备时区）"
-              className="material-compact-created">添加 {formatMaterialCreatedAt(entry.createdAt)}</time> : null}
+            {formatMaterialCreatedAt(entry.createdAt) ? <time title="Added time (this device's time zone)"
+              className="material-compact-created">Added {formatMaterialCreatedAt(entry.createdAt)}</time> : null}
             {entry.version ? <span className="material-compact-version">{entry.version}</span> : null}
             {typeof entry.size === 'number' ? formatSize(entry.size) : null}
             {entry.purpose ? ' · ' + (PURPOSE_LABEL[entry.purpose] ?? entry.purpose) : null}
@@ -298,25 +326,25 @@ export function MaterialsTab({ node }: { node: NodeDTO }) {
           </span>
         </div>
         <div className="material-compact-actions" role="group" aria-label={`File actions: ${entry.title}`}>
-          <button type="button" className="material-icon-btn" title="预览" aria-label={`Preview: ${entry.title}`}
+          <button type="button" className="material-icon-btn" title="Preview" aria-label={`Preview: ${entry.title}`}
             disabled={!target || entry.missing} aria-pressed={opened && active.kind === 'preview' && !active.maximize}
             onClick={() => choose(entry, 'preview')}><Icon name="eye" size={17}/></button>
           {isFile && target && !entry.missing ? <><OpenNativeFile fileId={target.fileId} name={entry.title}/><OpenStorageLocation fileId={target.fileId} name={entry.title}/></> : null}
-          {isFile && target ? <button type="button" className="material-icon-btn" title="版本历史（只读）"
+          {isFile && target ? <button type="button" className="material-icon-btn" title="Version history (read-only)"
             aria-label={`Version history: ${entry.title}`}
             aria-pressed={opened && active.kind === 'history'} onClick={() => choose(entry, 'history')}>
             <Icon name="history" size={17}/></button> : null}
-          {isFile && target && !entry.missing ? <button type="button" className="material-icon-btn" title="最大化预览"
+          {isFile && target && !entry.missing ? <button type="button" className="material-icon-btn" title="Maximize preview"
             aria-label={`Maximize preview: ${entry.title}`} onClick={() => choose(entry, 'preview', true)}>
             <Icon name="expand" size={17}/></button> : null}
           {target ? <a className="material-icon-btn" href={href} target="_blank" rel="noopener noreferrer"
-            title="在新标签页打开预览" aria-label={`Open in new tab: ${entry.title}`}>
+            title="Open preview in new tab" aria-label={`Open in new tab: ${entry.title}`}>
             <Icon name="open" size={17}/></a> : null}
           {download && !entry.missing ? <a className="material-icon-btn" href={download} download={entry.fileName}
-            title="下载原件" aria-label={`Download: ${entry.title}`}>
+            title="Download original" aria-label={`Download: ${entry.title}`}>
             <Icon name="download" size={17}/></a> : null}
           {!inherited ? <button type="button" className="material-icon-btn material-unlink-btn"
-            title="移除关联（不删除原文件）" aria-label={`Remove: ${entry.title}`}
+            title="Remove link (original file is kept)" aria-label={`Remove: ${entry.title}`}
             disabled={busy} onClick={() => {setRemoving(entry.key);setSelected(null);}}>
             <Icon name="trash" size={17}/></button> : null}
         </div>
@@ -328,9 +356,9 @@ export function MaterialsTab({ node }: { node: NodeDTO }) {
           to={nodePath(use.nodeId, 'materials')}>{use.title}</AppLink>)}
       </details> : null}
       {removing === entry.key ? <div className="material-unlink-confirm" role="alert">
-        <span>只解除 L{node.depth} 的文件关联，不会删除 KB_Work 存储目录中的原文件。确定移除？</span>
-        <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void remove(entry)}>确认解除关联</button>
-        <button type="button" className="btn" onClick={() => setRemoving(null)}>取消</button>
+        <span>This only removes the L{node.depth} link. The original file in the KB_Work storage folder is not deleted. Remove it?</span>
+        <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void remove(entry)}>Remove link</button>
+        <button type="button" className="btn" onClick={() => setRemoving(null)}>Cancel</button>
       </div> : null}
       {opened && active.kind === 'history' && entry.fileId ? <FileVersionTools
         fileId={entry.fileId} pinnedRevision={target?.kind === 'file' ? target.revision : null}
@@ -353,7 +381,7 @@ export function MaterialsTab({ node }: { node: NodeDTO }) {
         {index ? ' › ' : ''}<AppLink to={nodePath(ancestor.id, 'materials')}>{ancestor.title}</AppLink>
       </span>)}
     </nav> : null}
-    <p className="materials-workflow-hint">可在当前 L{node.depth} 添加新文件或链接；已有文件内容只能在原始存储目录中编辑或替换。点击文件后的 <Icon name="folder" size={15}/> 打开真实目录；同一路径修改原件会记录新 Revision；仅将 V3 作为另一个文件并排放入不会自动覆盖 V2 的关联。</p>
+    <p className="materials-workflow-hint">You can add new files or links at L{node.depth}. Existing file contents can only be edited or replaced in the original storage folder. Click <Icon name="folder" size={15}/> next to a file to open its folder. Editing the original at the same path records a new revision; adding V3 as a separate file next to it does not replace the V2 link.</p>
     {error ? <p className="error-text" role="alert">{error}</p> : null}
     {!query.data ? query.status === 'error' ? <p role="alert" className="error-text">Cannot load Materials: {describeError(query.error)}</p>
       : <p className="muted" role="status">{L.loading}</p> : null}
@@ -364,40 +392,40 @@ export function MaterialsTab({ node }: { node: NodeDTO }) {
         <div className="material-owner-head">
           <span className="material-level-mark">L{group.level}</span>
           {group.inherited ? <div className="material-owner-label">
-            <span>继承自上层 · </span>
+            <span>Inherited from above · </span>
             {group.sourceId ? <AppLink to={nodePath(group.sourceId, 'materials')}>{group.title}</AppLink> : group.title}
-          </div> : <strong>当前 L{node.depth} · 直接关联</strong>}
+          </div> : <strong>L{node.depth} · Linked directly</strong>}
           <span className="material-group-count">{entries.length} files</span>
           {!group.inherited ? <div className="materials-add-actions">
             <input ref={fileInput} type="file" className="visually-hidden" aria-label="Choose new Material file"
               disabled={busy} onChange={(event) => void addFile(event.target.files?.[0])}/>
             <button type="button" className="btn materials-add-file" disabled={busy || Boolean(node.archivedAt)}
               aria-label="Add Material file" onClick={() => fileInput.current?.click()}>
-              <Icon name="plus" size={16}/> 添加文件
+              <Icon name="plus" size={16}/> Add file
             </button>
             <button type="button" className="btn materials-add-link" disabled={busy || Boolean(node.archivedAt)}
               aria-label="Add Material link" onClick={() => setLinkOpen(true)}>
-              <Icon name="open" size={15}/> 添加链接
+              <Icon name="open" size={15}/> Add link
             </button>
           </div> : null}
         </div>
         {entries.length ? <ul className="material-compact-list">
           {entries.map((entry) => renderEntry(entry, group.inherited))}
-        </ul> : <p className="material-owner-empty">{group.inherited ? '无继承文件' : '此层级暂无直接关联的文件。'}</p>}
+        </ul> : <p className="material-owner-empty">{group.inherited ? 'No inherited files' : 'No files are linked directly at this level.'}</p>}
       </section>;
     })}
     {!groups.length && query.data ? <p className="muted">{L.materialsEmpty}</p> : null}
-    {linkOpen ? <ModalDialog label="添加 Materials 链接" onClose={() => setLinkOpen(false)}>
+    {linkOpen ? <ModalDialog label="Add Materials link" onClose={() => setLinkOpen(false)}>
       <form className="form" onSubmit={(event) => void addLink(event)}>
-        <h2>添加当前 L{node.depth} 的链接</h2>
-        <label>链接名称 <input value={linkTitle} onChange={(event) => setLinkTitle(event.target.value)}
-          placeholder="例如：SharePoint 设计文档" /></label>
+        <h2>Add a link to L{node.depth}</h2>
+        <label>Link name <input value={linkTitle} onChange={(event) => setLinkTitle(event.target.value)}
+          placeholder="e.g. SharePoint design document" /></label>
         <label>URL <input type="url" required value={url} onChange={(event) => setUrl(event.target.value)}
           placeholder="https://" /></label>
         {error ? <p role="alert" className="error-text">{error}</p> : null}
         <div className="form-actions">
-          <button type="button" className="btn" onClick={() => setLinkOpen(false)}>取消</button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>添加链接</button>
+          <button type="button" className="btn" onClick={() => setLinkOpen(false)}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>Add link</button>
         </div>
       </form>
     </ModalDialog> : null}

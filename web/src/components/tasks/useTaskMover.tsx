@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { L, L2 } from '../../lib/labels';
 import { moveTask, type MoveOutcome } from '../../lib/moveTask';
 import { showNotice } from '../../lib/notice';
-import { patchTaskRow, updateNode } from '../../lib/taskWrite';
+import { offerUndoDone, patchTaskRow, updateNode } from '../../lib/taskWrite';
 import type { Status, TaskRow } from '../../lib/types';
 import { useAnnounce } from '../announce';
 import { ModalDialog } from '../ModalDialog';
@@ -73,6 +73,7 @@ export function useTaskMover(queryKey: string): {
         },
       });
       if (outcome === 'moved' && to) announce(`${L2.moved} ${to}`);
+      if (outcome === 'moved' && to === 'Done') offerUndoDone(task.id, task.title, task.status);
       return outcome;
     },
     [announce, confirm],

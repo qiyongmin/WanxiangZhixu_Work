@@ -4,15 +4,17 @@ import DOMPurify from 'dompurify';
 export const ALLOWED_TAGS = [
   'p', 'div', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'ul', 'ol', 'li',
   'blockquote', 'h2', 'h3', 'pre', 'code', 'a', 'img', 'span',
-  'table', 'tbody', 'thead', 'tr', 'td', 'th',
+  'table', 'tbody', 'thead', 'tr', 'td', 'th', 'details', 'summary',
 ];
+/** V3.10 callout tones (<div data-callout>), same as work_hub_notes.CALLOUT_TONES. */
+export const CALLOUT_TONES = ['info', 'tip', 'warn', 'danger', 'note'];
 export const NOTE_COLOR_CLASSES = [
   'note-color-default', 'note-color-blue', 'note-color-green',
   'note-color-red', 'note-color-amber', 'note-color-purple',
 ] as const;
 export const ALLOWED_ATTR = ['href', 'target', 'rel', 'src', 'alt', 'loading', 'class',
   'rowspan', 'colspan', 'data-kbw-bg', 'colwidth', 'width', 'height', 'data-kbw-row-height',
-  'data-kbw-border-top', 'data-kbw-border-right', 'data-kbw-border-bottom', 'data-kbw-border-left', 'data-align', 'data-wrap'];
+  'data-kbw-border-top', 'data-kbw-border-right', 'data-kbw-border-bottom', 'data-kbw-border-left', 'data-align', 'data-wrap', 'data-callout', 'open'];
 const TABLE_BACKGROUNDS = ['blue', 'green', 'amber', 'rose', 'purple', 'slate'];
 const BORDER_TOKEN = /^(?:(solid|dashed|dotted|double):[123]:(default|accent|red|green|amber|purple)|none)$/;
 const BORDER_ATTRS = ['data-kbw-border-top', 'data-kbw-border-right',
@@ -96,6 +98,8 @@ function configure(): void {
       node.removeAttribute('data-kbw-row-height');
     }
     if (tag !== 'img') {node.removeAttribute('data-align');node.removeAttribute('data-wrap');}
+    if (tag !== 'div' || !CALLOUT_TONES.includes(node.getAttribute('data-callout') ?? '')) node.removeAttribute('data-callout');
+    if (tag !== 'details') node.removeAttribute('open');
     if (tag === 'img') {
       const width = node.getAttribute('width');
       if (width && (!/^[0-9]{2,4}$/.test(width) || Number(width)<40 || Number(width)>2400)) node.removeAttribute('width');

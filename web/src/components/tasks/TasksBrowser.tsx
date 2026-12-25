@@ -7,6 +7,7 @@ import type { QueryResult } from '../../lib/queryCache';
 import { DEFAULT_TASKS_VIEW, KEYS, readJson, validateTasksView, writeJson, type TasksViewState } from '../../lib/storage';
 import type { Status, TaskRow, TasksView } from '../../lib/types';
 import { Icon } from '../icons';
+import { DisclosureMenu, IconMenu } from '../Menu';
 import { TaskFilters, type SectionOption } from './TaskFilters';
 import { TaskList } from './TaskList';
 
@@ -47,7 +48,15 @@ interface Props {
   sourceOptions?: readonly { id: string; label: string }[];
   projectRootId?: string;
   inlineDue?: boolean;
+  expandedId?: string | null;
+  onToggleExpand?: (id: string) => void;
+  renderExpanded?: (task: TaskRow) => ReactNode;
+  /** V3.9 quiet toolbar: search icon + one Filter popover; List/Board move into ⋯; hidden for short lists. */
+  compact?: boolean;
 }
+
+/** Short lists need no search or filters in the compact toolbar. */
+export const COMPACT_TOOLBAR_MIN = 9;
 
 /** 任务 Tab 与 My_Tasks 共用：工具栏、过滤、两种空态、错误条（保留已显示内容）、列表/看板。 */
 export function TasksBrowser({
@@ -67,8 +76,13 @@ export function TasksBrowser({
   sourceOptions,
   projectRootId,
   inlineDue = false,
+  expandedId,
+  onToggleExpand,
+  renderExpanded,
+  compact = false,
 }: Props) {
   const [keyword, setKeyword] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [source, setSource] = useState('');
   const today = localToday();
   const all = query.data?.items;
@@ -126,12 +140,52 @@ export function TasksBrowser({
     );
   } else {
     body = <TaskList tasks={visible} today={today} focusId={focusId} onStatusChange={onStatusChange}
-      inlineDue={inlineDue} sourceLinks={Boolean(projectRootId)}/>;
+      inlineDue={inlineDue} sourceLinks={Boolean(projectRootId)}
+      expandedId={expandedId} onToggleExpand={onToggleExpand} renderExpanded={renderExpanded}/>;
   }
 
+  const filterCount = filters.status.length + filters.priority.length + filters.tag.length + filters.section.length
+    + (filters.dueFrom || filters.dueTo ? 1 : 0) + (source ? 1 : 0);
+  const sourceSelect = sourceOptions?.length ? <label className="l1-source-filter">Source
+    <select aria-label="Filter tasks by Workstream source" value={source}
+      onChange={event=>setSource(event.target.value)}>
+      <option value="">All Project</option>
+      {sourceOptions.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}
+    </select></label> : null;
+  const showTools = !compact || (all?.length ?? 0) >= COMPACT_TOOLBAR_MIN || filterCount > 0 || keyword !== '';
+  const toolbar = compact ? (
+    <div className="tasks-toolbar is-compact">
+      {showTools ? <>
+        {searchOpen || keyword ? <label className="keyword">
+          <span className="visually-hidden">{L2.keywordLabel}</span>
+          <input type="search" data-search-input autoFocus placeholder={L2.keywordLabel} value={keyword}
+            onChange={(event) => setKeyword(event.target.value)}
+            onBlur={() => { if (!keyword) setSearchOpen(false); }}/>
+        </label> : <button type="button" className="btn btn-icon" aria-label={L2.keywordLabel} title={L2.keywordLabel}
+          onClick={() => setSearchOpen(true)}><Icon name="search" size={16}/></button>}
+        <DisclosureMenu className="tasks-filter-pop">
+          <summary className={filterCount ? 'btn has-selection' : 'btn'}>Filter{filterCount ? <span className="task-filter-count">{filterCount}</span> : null}</summary>
+          <div className="tasks-filter-pop-body">
+            <TaskFilters filters={filters} onChange={onFiltersChange} tags={tags} sections={sections}/>
+            {sourceSelect}
+          </div>
+        </DisclosureMenu>
+      </> : null}
+      <span className="muted task-count" aria-live="polite">{all ? L2.taskCountText(visible.length) : ''}</span>
+      <IconMenu label="View options" icon="more" align="end" items={[
+        { key: 'list', label: L2.viewList, icon: 'list', disabled: view === 'list', onSelect: () => onViewChange('list') },
+        { key: 'kanban', label: L2.viewKanban, icon: 'board', disabled: view === 'kanban', onSelect: () => onViewChange('kanban') },
+        ...(directOnly ? [{ key: 'direct', label: (directOnly.value ? '✓ ' : '') + L2.directOnly, icon: 'tasks' as const,
+          onSelect: () => directOnly.onChange(!directOnly.value) }] : []),
+      ]}/>
+      {onCreate ? <button type="button" className="btn btn-icon btn-primary toolbar-end" aria-label={L2.newTask} title={L2.newTask} onClick={onCreate}>
+        <Icon name="plus"/></button> : null}
+    </div>
+  ) : null;
+
   return (
-    <div className="tasks-browser">
-      <div className="tasks-toolbar">
+    <div className={compact ? 'tasks-browser is-compact' : 'tasks-browser'}>
+      {toolbar ?? <div className="tasks-toolbar">
         <div className="segmented" role="group" aria-label={L2.viewSwitchLabel}>
           {(['list', 'kanban'] as const).map((value) => (
             <button
@@ -182,7 +236,7 @@ export function TasksBrowser({
             <Icon name="plus" />
           </button>
         ) : null}
-      </div>
+      </div>}
       {banner}
       {query.status === 'error' ? (
         <div className="error-bar" role="alert">

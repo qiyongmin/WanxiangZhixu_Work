@@ -853,12 +853,14 @@ def _direct_file_refs(kind, node_id):
             for r in rows if r.get("link_relation") != "note-image"]
 
 
-def materials_view(id, path=None, max_results=MAX_READONLY_MATERIALS):  # noqa: A002
+def materials_view(id, path=None, max_results=MAX_READONLY_MATERIALS, include_descendants=False):  # noqa: A002
     """Direct materials plus optional project-level lineage (read-only, no file copies).
 
     ``items`` remains the original direct-material collection for existing clients.
     ``inherited`` is a separate, non-removable Workstream-level context list;
     Initiative-wide documents are deliberately not propagated into every Task.
+    ``include_descendants`` (L1 only) adds ``descendants``/``descendantFileHubRefs``:
+    everything linked anywhere below the L1, each tagged with its owning level.
     """
     with _reader(path) as con:
         node = _row_or_404(con, id)
@@ -921,15 +923,33 @@ def materials_view(id, path=None, max_results=MAX_READONLY_MATERIALS):  # noqa: 
         lineage = ([{'id': node_id, 'title': index.rows[node_id]['title'],
                      'kind': index.rows[node_id]['kind'], 'level':depth_map[node_id]}
                     for node_id in chain])
-        return {'items': items, 'inherited': inherited, 'lineage': lineage,
-                'fileHubRefs': _direct_file_refs(node['kind'], id),
-                'inheritedFileHubRefs': inherited_refs}
+        result = {'items': items, 'inherited': inherited, 'lineage': lineage,
+                  'fileHubRefs': _direct_file_refs(node['kind'], id),
+                  'inheritedFileHubRefs': inherited_refs}
+        if include_descendants and len(chain) == 1:
+            # Project view: tree (pre-)order, so each L2 is followed by its own L3s.
+            descendants, descendant_refs = [], []
+            for order, child_id in enumerate(index.descendants(id), 1):
+                child = index.rows[child_id]
+                child_chain = index.chain(child_id)
+                depth_map[child_id] = len(child_chain)
+                parent_title = index.rows[child_chain[-2]]['title'] if len(child_chain) > 2 else None
+                start = len(descendants)
+                linked_materials(child_id, descendants, child['kind'])
+                tag = {'sourceOrder': order, 'sourceParentTitle': parent_title}
+                for item in descendants[start:]:
+                    item.update(tag)
+                for ref in _direct_file_refs(child['kind'], child_id):
+                    descendant_refs.append(dict(ref, sourceNodeId=child_id, sourceTitle=child['title'],
+                                                sourceLevel=depth_map[child_id], sourceKind=child['kind'], **tag))
+            result.update(descendants=descendants, descendantFileHubRefs=descendant_refs)
+        return result
 
 
 _CHANGE_TYPES = {
-    "confirm": "确认 Agent 写入", "undo": "撤销 Agent 写入", "material-add": "添加资料",
-    "material-remove": "移除资料", "agent-write": "Agent 写入",
-    "recurrence-created": "创建重复任务", "reminder-snooze": "推迟提醒",
+    "confirm": "Confirmed Agent write", "undo": "Undid Agent write", "material-add": "Added material",
+    "material-remove": "Removed material", "agent-write": "Agent write",
+    "recurrence-created": "Created recurring task", "reminder-snooze": "Snoozed reminder",
 }
 
 
@@ -942,40 +962,40 @@ def _loads(text):
 
 
 def change_label(before, after):
-    """Short Chinese description of what one Revision changed (``before`` None = creation)."""
+    """Short English description of what one Revision changed (``before`` None = creation)."""
     if before is None:
-        return "创建"
+        return "Created"
     after = after or {}
     change = after.get("_change")
     if isinstance(change, dict) and change.get("type") in _CHANGE_TYPES:
         return _CHANGE_TYPES[change["type"]]
     parts = []
     if before.get("title") != after.get("title"):
-        parts.append("修改标题")
+        parts.append("Renamed")
     if before.get("status") != after.get("status"):
-        parts.append("状态 %s → %s" % (before.get("status"), after.get("status")))
+        parts.append("Status %s → %s" % (before.get("status"), after.get("status")))
     if before.get("parent_id") != after.get("parent_id"):
-        parts.append("移动")
-    for column, on, off in (("archived_at", "归档", "取消归档"), ("deleted_at", "删除", "恢复")):
+        parts.append("Moved")
+    for column, on, off in (("archived_at", "Archived", "Unarchived"), ("deleted_at", "Deleted", "Restored")):
         if bool(before.get(column)) != bool(after.get(column)):
             parts.append(on if after.get(column) else off)
     old = before.get("data") if isinstance(before.get("data"), dict) else {}
     new = after.get("data") if isinstance(after.get("data"), dict) else {}
-    handled = {"description": "修改描述", "noteEntries": "更新笔记", "priority": "修改优先级",
-               "dueDate": "修改截止日期"}
+    handled = {"description": "Edited description", "noteEntries": "Updated notes", "priority": "Changed priority",
+               "dueDate": "Changed due date"}
     for key, label in handled.items():
         if (old.get(key) or None) != (new.get(key) or None):
             parts.append(label)
     old_ext, new_ext = before.get("ext") or {}, after.get("ext") or {}
-    for key, label in (("tags", "修改标签"), ("remindAt", "修改提醒"), ("repeat", "修改重复规则")):
+    for key, label in (("tags", "Changed tags"), ("remindAt", "Changed reminder"), ("repeat", "Changed repeat rule")):
         if (old_ext.get(key) or None) != (new_ext.get(key) or None):
             parts.append(label)
     if _summary_of(old)["text"] != _summary_of(new)["text"]:
-        parts.append("更新摘要")
+        parts.append("Updated summary")
     others = (set(old) | set(new)) - set(handled) - {"summaryBlock"}
     if any(old.get(k) != new.get(k) for k in others):
-        parts.append("更新内容")
-    return "、".join(parts) or "保存"
+        parts.append("Updated content")
+    return ", ".join(parts) or "Saved"
 
 
 def activity_view(id, limit=None, before=None, path=None):  # noqa: A002
@@ -1343,6 +1363,12 @@ def node_move(body, path=None):
         if record["parent_id"] != parent_id:
             _check_subtree_rule(con, node_id, parent_id, record["kind"])
         saved = _save(con, _payload_for(record, parent_id=parent_id), "shell:node-move")
+        if record["parent_id"] != parent_id:
+            # Project Notebook: ordinary Pages follow their level into the new L1 project.
+            import work_notebook_v37 as notebook_v37
+            notebook_v37.rehome_subtree(con, node_id)
+            import work_notebook_v38 as notebook_v38
+            notebook_v38.rebind_after_move(con, node_id)
         return {"node": _dto(con, saved["id"])}
 
 
@@ -2256,13 +2282,21 @@ def material_meta(body, path=None):
         return {"node": _dto(con, saved["id"])}
 
 
-def materials_v3_view(id, path=None, *, q="", limit=100, offset=0, format_filter="", source="", purpose="", tag_filter="", sort_by="created", family_paging=False, preview=None):  # noqa: A002
-    """Complete server-filtered Materials pages without legacy 200-record truncation."""
+def materials_v3_view(id, path=None, *, q="", limit=100, offset=0, format_filter="", source="", purpose="", tag_filter="", sort_by="created", family_paging=False, preview=None, scope=""):  # noqa: A002
+    """Complete server-filtered Materials pages without legacy 200-record truncation.
+
+    ``scope="project"`` (L1 only) also returns every material linked below the L1,
+    in ``descendants``/``descendantFileHubRefs``, each tagged with its owning level.
+    """
     limit = _int_param(limit, "limit", 100, 1, 200)
     offset = _int_param(offset, "offset", 0, 0, 1000000)
     if not isinstance(q, str) or len(q) > 250:
         raise _fields_error([("q", "Search term too long")])
-    data = materials_view(id, path=path, max_results=None)
+    if scope not in ("", "project"):
+        raise _fields_error([("scope", "Unsupported Materials scope")])
+    data = materials_view(id, path=path, max_results=None, include_descendants=scope == "project")
+    if scope == "project" and "descendants" not in data:
+        raise _fields_error([("scope", "Project scope is only available on an L1 item")])
     with _reader(path) as con:
         exists = con.execute("""SELECT 1 FROM sqlite_master WHERE type='table' AND name='material_assoc_meta'""").fetchone()
         metas = {}
@@ -2272,6 +2306,8 @@ def materials_v3_view(id, path=None, *, q="", limit=100, offset=0, format_filter
     entries = []
     groups = (("items", "material"), ("fileHubRefs", "hub"),
               ("inherited", "material"), ("inheritedFileHubRefs", "hub"))
+    if scope == "project":
+        groups += (("descendants", "material"), ("descendantFileHubRefs", "hub"))
     for key, ref_kind in groups:
         for item in data.get(key, []):
             ref_id = item.get("id") if ref_kind == "material" else item.get("fileId")
@@ -2301,6 +2337,12 @@ def materials_v3_view(id, path=None, *, q="", limit=100, offset=0, format_filter
     rows = []
     seen_file_ids = set()
     direct_level = data["lineage"][-1]["level"] if data.get("lineage") else 1
+    subtree = set()
+    if source.startswith("tree:"):
+        # A node and everything below it (e.g. an L2 and its L3s) inside this view.
+        with _reader(path) as con:
+            index = _Index(con)
+            subtree = {source[5:], *index.descendants(source[5:])} if source[5:] in index.rows else set()
     for key, item in entries:
         if key in ("items", "fileHubRefs"):
             item["sourceLevel"] = item.get("sourceLevel") or direct_level
@@ -2315,7 +2357,15 @@ def materials_v3_view(id, path=None, *, q="", limit=100, offset=0, format_filter
         if format_filter and (title.rsplit(".", 1)[-1].casefold() if "." in title else "link") != format_filter.casefold():
             continue
         level = item.get("sourceLevel")
-        if source in ("direct", "inherited") and (key in ("items", "fileHubRefs")) != (source == "direct"):
+        if source == "direct" and key not in ("items", "fileHubRefs"):
+            continue
+        if source == "inherited" and key not in ("inherited", "inheritedFileHubRefs"):
+            continue
+        if source == "descendants" and key not in ("descendants", "descendantFileHubRefs"):
+            continue
+        if source.startswith("node:") and item.get("sourceNodeId", id if key in ("items", "fileHubRefs") else None) != source[5:]:
+            continue
+        if source.startswith("tree:") and (item.get("sourceNodeId") or id) not in subtree:
             continue
         if source in ("1", "2", "3") and str(level) != source:
             continue
@@ -2367,6 +2417,20 @@ def materials_v3_view(id, path=None, *, q="", limit=100, offset=0, format_filter
         result["hasMore"]=offset+limit<total
     result.update({"lineage": data.get("lineage", []),
                    "total": total, "offset": offset, "limit": limit})
+    if scope == "project":
+        # Per-owner counts before paging, in tree order, to drive the level filter.
+        facets = {}
+        for key, item in entries:
+            owner = item.get("sourceNodeId") or id
+            if key in ("inherited", "inheritedFileHubRefs"):
+                continue
+            facet = facets.setdefault(owner, {"nodeId": owner, "title": item.get("sourceTitle") or
+                                               (data["lineage"][-1]["title"] if data.get("lineage") else ""),
+                                      "level": item.get("sourceLevel") or 1, "order": item.get("sourceOrder", 0),
+                                      "parentTitle": item.get("sourceParentTitle"), "count": 0})
+            facet["count"] += 1
+        result["scope"] = "project"
+        result["sources"] = sorted(facets.values(), key=lambda f: f["order"])
     return result
 
 

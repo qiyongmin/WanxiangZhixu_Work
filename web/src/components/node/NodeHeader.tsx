@@ -70,8 +70,8 @@ export function NodeHeader({ node, onDeleted, quickAccess, hideDescription = fal
   const [opError, setOpError] = useState<string | null>(null);
   const canAddChild = canHaveChild(node.depth) && !node.archivedAt;
   const childLabel = node.kind === 'initiative' || node.kind === 'knowledge_collection'
-    ? 'Add Workstream or Task'
-    : node.kind === 'topic' ? 'Add Campaign or Task' : L.newChild;
+    ? 'New Workstream or Task'
+    : node.kind === 'topic' ? 'New Campaign or Task' : node.depth === 2 ? 'New Task' : L.newChild;
   const dirtyRef = useRef(false);
   dirtyRef.current = editing && Object.keys(changesFrom(draft, origin.current.values)).length > 0;
   const saveRef = useRef<() => Promise<boolean>>(async () => false);
@@ -223,12 +223,14 @@ export function NodeHeader({ node, onDeleted, quickAccess, hideDescription = fal
             {quickAccess}
             <IconMenu
               label={L.nodeActions}
-              icon={node.depth===2||node.depth===3?'settings':'more'}
+              icon="more"
               align="end"
-              className={node.depth===2||node.depth===3?'node-action-menu':undefined}
               triggerId={`${uid}-more`}
               items={[
                 { key: 'edit', label: L.edit, icon: 'edit', onSelect: startEdit },
+                // V3.9: pages carry their own "+ Add task" / "+ Add workstream"; the header stays quiet.
+                ...(canAddChild && node.depth <= 2 ? [{ key: 'add-child', label: childLabel, icon: 'plus' as const,
+                  onSelect: () => openChildAdd(node.id, node.kind) }] : []),
                 ...(node.depth>=2 && node.depth<=3 ?
                   [{key:'additional-details',label:'Additional Details',icon:'settings' as const,onSelect:()=>setDetailsOpen(true)}] : []),
                 ...((node.depth===2||node.depth===3)&&['workstream','campaign','task','action'].includes(node.kind) ?
@@ -240,13 +242,10 @@ export function NodeHeader({ node, onDeleted, quickAccess, hideDescription = fal
                 { key: 'delete', label: L.delete, icon: 'trash', danger: true, disabled: busy, onSelect: () => setConfirmDelete(true) },
               ]}
             >
-              {node.depth===2||node.depth===3 ? <><span className="node-action-menu-label">Actions</span>
-                <Icon name="chevron-down" size={13}/></> : null}
             </IconMenu>
-            {canAddChild ? <button type="button" className={node.depth === 2 ? 'btn node-new-task-action' : 'btn btn-icon'}
-              aria-label={childLabel} title={node.depth===2 ? 'Create a new Task in this Workstream' : childLabel}
-              onClick={() => openChildAdd(node.id, node.kind)}><Icon name="plus" size={16}/>
-              {node.depth===2 ? <span>New Task</span> : null}</button> : null}
+            {canAddChild && node.depth > 2 ? <button type="button" className="btn btn-icon"
+              aria-label={childLabel} title={childLabel}
+              onClick={() => openChildAdd(node.id, node.kind)}><Icon name="plus" size={16}/></button> : null}
           </span>
         ) : null}
       </div>

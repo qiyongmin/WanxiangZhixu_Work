@@ -158,7 +158,6 @@
 :root .app-shell .main-scroll :is(.kanban-card,.materials-v3-rows>li[data-card-style],.l1-project-canvas .l1-canvas-content .l1-canvas-workstream-card) {
   background:var(--ice-face);border:1px solid var(--ice-edge);border-radius:13px;box-shadow:var(--ice-shadow);
 }
-:root[data-theme=dark] .app-shell .l1-project-canvas .l1-canvas-content .l1-canvas-workstream-card {background:linear-gradient(125deg,var(--stream-wash),#fff 65%,#edf5ff);}
 .app-shell .btn,.app-shell .task-filter-trigger,.app-shell select {font-size:13px;border-radius:5px;}
 .app-shell .btn:not(.btn-icon):not(.l1-add-workstream),.app-shell .task-filter-trigger {padding:4px 9px;}
 .app-shell .board-filter-group,.app-shell .task-filter-options {gap:3px;}
@@ -204,7 +203,6 @@
   min-width:0;margin:0;padding:clamp(12px,1.6vw,22px);border:1px solid var(--border);border-radius:var(--radius-lg);
   background:var(--surface);box-shadow:var(--shadow-sm);
 }
-:root .app-shell .l1-project-canvas .l1-canvas-content[data-l1-panel="workstreams"] > .l1-canvas-workstreams{order:0}
 :root .app-shell .l1-project-canvas .l1-canvas-tasks-panel{order:1}
 @media(max-width:600px){:root .app-shell .l1-project-canvas .l1-canvas-content[data-l1-panel="workstreams"]{gap:12px}}
 :root .app-shell .node-title-row .node-actions{margin-inline-start:8px;flex:0 0 auto}
@@ -266,14 +264,11 @@
   transition:translate 150ms ease-out,background-color 140ms,border-color 140ms;
 }
 @media (hover:hover) and (pointer:fine) {
-  .app-shell .l1-canvas-workstream-card:hover { translate:0 -2px; }
   .app-shell .l1-dock-tool:not(:disabled):hover { translate:0 -1px; }
 }
 .app-shell :is(.btn,.l1-dock-tool):enabled:active { translate:0 1px; }
 .notice-host .notice { animation:work-feedback-in 160ms ease-out; }
 .modal-palette .palette { animation:work-feedback-in 150ms ease-out; }
-
-.app-shell a.l1-canvas-workstream-card:is(:hover,:focus-visible) { text-decoration:none; }
 .app-shell .task-filter-trigger:enabled:active,
 .menu-wrap .menu-item:enabled:active {
   translate:0 1px;

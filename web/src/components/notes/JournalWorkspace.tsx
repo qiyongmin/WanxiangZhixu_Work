@@ -29,11 +29,31 @@ const eventUrl=(node:string,event?:string)=>nodePath(node,'notes')+'?view=timeli
 const safe=(html:string)=>{const result=cleanNoteHtml(html);return result.ok?result.html:'';};
 const refresh=()=>{invalidate('notebook-v36-');invalidate('notebook-timeline:');invalidate('notebook-pages:');invalidate('notebook-sections:');invalidate('notebook-v35-search:');};
 
-export async function startEventDraft(nodeId:string,reference?:string){
+/** First non-empty line of a rich-text JSON document or HTML string (max 120 chars). */
+export function firstLineOf(source:JSONContent|string|null):string{
+  let text='';
+  if(typeof source==='string'){
+    // DOMParser builds an inert document: no scripts or image handlers run.
+    const box=new DOMParser().parseFromString(source,'text/html').body;
+    for(const block of Array.from(box.querySelectorAll('p,h1,h2,h3,li,blockquote')).concat(box)){
+      const line=(block.textContent??'').trim().split('\n')[0]?.trim()??'';if(line){text=line;break;}
+    }
+  }else if(source){
+    const visit=(node:JSONContent):string=>{
+      if(node.type==='text')return node.text??'';
+      return (node.content??[]).map(visit).join('');
+    };
+    for(const block of source.content??[]){const line=visit(block).trim();if(line){text=line;break;}}
+  }
+  return text.length>120?text.slice(0,119)+'…':text;
+}
+
+export async function startEventDraft(nodeId:string,reference?:string,under?:string|null){
   if(hasUnsavedDraft())throw new Error('Save or discard your current edits before creating an Event.');
   const {page}=await post<{page:BodyPage}>('notebook-v36-draft-create',{id:nodeId});
   setData('notebook-v36-draft:'+nodeId+':'+page.id,page);
-  navigate(eventUrl(nodeId)+'&draft='+encodeURIComponent(page.id)+(reference?'&reference='+encodeURIComponent(reference):''));
+  navigate(eventUrl(nodeId)+'&draft='+encodeURIComponent(page.id)+(reference?'&reference='+encodeURIComponent(reference):'')+
+    (under?'&source='+encodeURIComponent(under):''));
 }
 
 function treeBranches(items:PickerItem[]){
@@ -102,13 +122,15 @@ function EventHistory({nodeId,eventId,onRestore}:{nodeId:string;eventId:string;o
   </div>;
 }
 
-function EventComposer({node,initialEvent,page,reference,tree,onSaved,onRestored,onClose}:{node:NodeDTO;initialEvent?:Event;page:BodyPage;reference?:string;tree:TreeView|undefined;onSaved:(event:Event,first:boolean,clean:boolean)=>void;onRestored:(event:Event)=>void;onClose:()=>void}){
+function EventComposer({node,initialEvent,page,reference,presetTag,tree,onSaved,onRestored,onClose}:{node:NodeDTO;initialEvent?:Event;page:BodyPage;reference?:string;presetTag?:string|null;tree:TreeView|undefined;onSaved:(event:Event,first:boolean,clean:boolean)=>void;onRestored:(event:Event)=>void;onClose:()=>void}){
   const [event,setEvent]=useState(initialEvent);
   const current=useRef(initialEvent);
   const bodyRevision=useRef(page.revision);
   const [title,setTitle]=useState(initialEvent?.title??'');
   const [kind,setKind]=useState(initialEvent?.kind??'journal');
   const [day,setDay]=useState(initialEvent?.event_date??today());
+  // V3.8 level tag: which L1/L2/L3 this Event is about (defaults to where you started it).
+  const [levelTag,setLevelTag]=useState(initialEvent?.owner_id??presetTag??page.owner_id);
   const [refs,setRefs]=useState<string[]>(initialEvent?.pageIds??(reference?[reference]:[]));
   const [tasks,setTasks]=useState<string[]>(initialEvent?.taskIds??[]);
   const [structured,setStructured]=useState(Boolean(page.documentJson)||!page.html.trim());
@@ -126,8 +148,8 @@ function EventComposer({node,initialEvent,page,reference,tree,onSaved,onRestored
   const [conflict,setConflict]=useState(false);
   const [historyOpen,setHistoryOpen]=useState(false);
   const request=useRef<Promise<boolean>|null>(null);
-  const state=useRef({title,kind,day,refs,tasks,structured,html});
-  state.current={title,kind,day,refs,tasks,structured,html};
+  const state=useRef({title,kind,day,refs,tasks,structured,html,levelTag});
+  state.current={title,kind,day,refs,tasks,structured,html,levelTag};
   const changed=()=>{editVersion.current++;setVersion(editVersion.current);dirtyRef.current=true;setDirty(true);setError('');setConflict(false);};
   const clear=()=>{dirtyRef.current=false;setDirty(false);notifyDraftChange();};
   const saveRef=useRef<()=>Promise<boolean>>(async()=>false);
@@ -136,13 +158,16 @@ function EventComposer({node,initialEvent,page,reference,tree,onSaved,onRestored
     if(!dirtyRef.current)return true;
     if(uploadRef.current){setError('Wait for attachment uploads to finish.');return false;}
     const value=state.current,old=current.current,stamp=editVersion.current;
-    if(!value.title.trim()||!value.day){setError('Title and Event Date are required.');return false;}
+    if(!value.day){setError('Event Date is required.');return false;}
+    // Title is optional: fall back to the first line of the body, then to the date.
+    const derivedTitle=value.title.trim()||firstLineOf(value.structured?json.current:value.html)||'Note · '+value.day;
     if(value.structured&&!json.current){setError('Rich editor is not ready.');return false;}
     const clean=value.structured?null:cleanNoteHtml(value.html);
     if(clean&&!clean.ok){setError('Unsupported HTML; original content retained.');return false;}
     const data={eventId:old?.id,pageId:page.id,baseRevision:old?.revision,bodyBaseRevision:bodyRevision.current,
-      title:value.title.trim(),kind:value.kind,eventDate:value.day,eventTime:old?.event_time??null,timezone:old?.timezone??null,
+      title:derivedTitle,kind:value.kind,eventDate:value.day,eventTime:old?.event_time??null,timezone:old?.timezone??null,
       referencePageIds:value.refs,relatedTaskIds:value.tasks,
+      ...(value.levelTag&&value.levelTag!==(old?.owner_id??page.owner_id)?{ownerId:value.levelTag}:{}),
       ...(value.structured?{json:json.current}:{html:clean?.ok?clean.html:value.html})};
     const work=(async()=>{
       setSaving(true);setError('');
@@ -222,11 +247,15 @@ function EventComposer({node,initialEvent,page,reference,tree,onSaved,onRestored
       <div className="summary-html" dangerouslySetInnerHTML={{__html:safe(page.html)}}/>
       <button className="btn" onClick={()=>void life('restore')}>Restore Event</button><button className="btn" onClick={()=>void remove()}>Delete Event Permanently…</button></div>:<>
       <fieldset className="kbw-journal-fields" disabled={saving}>
-        <label className="kbw-journal-title"><span className="visually-hidden">Title</span><textarea rows={1} aria-label="Event title" value={title} maxLength={200} onChange={e=>{setTitle(e.target.value.replace(/[\r\n]+/g,' '));changed();}} placeholder="Event title" required/></label>
+        <label className="kbw-journal-title"><span className="visually-hidden">Title</span><textarea rows={1} aria-label="Event title" value={title} maxLength={200} onChange={e=>{setTitle(e.target.value.replace(/[\r\n]+/g,' '));changed();}} placeholder="Title (optional · first line is used)"/></label>
         {event?.statusChange?<div className="kbw-journal-status-flow"><span className="kbw-journal-task-tag">tasks</span><span>Automatic · Work Revision {event.statusChange.node_revision}</span><span data-status={event.statusChange.old_status}>{event.statusChange.old_status}</span> → <span data-status={event.statusChange.new_status}>{event.statusChange.new_status}</span></div>:null}
         <div className="kbw-journal-meta" aria-label="Event properties">
           <label>Event Date<input type="date" value={day} required onChange={e=>{setDay(e.target.value);changed();}}/></label>
           <label>Type<select aria-label="Type" value={kind} onChange={e=>{setKind(e.target.value);changed();}}>{types.map(t=><option key={t} value={t}>{t}</option>)}</select></label>
+          <label>Level<select aria-label="Level tag" value={levelTag} onChange={e=>{setLevelTag(e.target.value);changed();}}>
+            {(tree?.nodes??[]).filter(n=>n.depth<=3&&nodeChain(tree,n.id)[0]?.id===nodeChain(tree,page.owner_id)[0]?.id).map(n=>
+              <option key={n.id} value={n.id}>{'L'+n.depth+' · '+nodeChain(tree,n.id).slice(1).map(x=>x.title).join(' › ')||n.title}</option>)}
+          </select></label>
           <p className="muted kbw-journal-source" title="Event source">{(event?.sourcePath??nodeChain(tree,page.owner_id)).map(n=>n.title).join(' / ')}</p>
         </div>
       </fieldset>
@@ -267,21 +296,25 @@ function EventComposer({node,initialEvent,page,reference,tree,onSaved,onRestored
 
 export function JournalWorkspace({node,params}:{node:NodeDTO;params:URLSearchParams}){
   const [kind,setKind]=useState(''),[source,setSource]=useState(''),[from,setFrom]=useState(''),[to,setTo]=useState(''),[q,setQ]=useState('');
-  const [scope,setScope]=useState<'current'|'workstreams'|'descendants'>('current');
+  // Vertical view by default: L1/L2 see every Event below them, each tagged with its level.
+  const [scope,setScope]=useState<'current'|'workstreams'|'descendants'>(node.depth<=2?'descendants':'current');
   const [tag,setTag]=useState('');
   const effectiveSource=scope==='current'?node.id:source;
-  const scopeOptions: {value:typeof scope; label:string; title:string}[]=[{value:'current',label:'L'+node.depth+' Only',title:'Only Events owned by this level'}];
-  if(node.depth===1)scopeOptions.push({value:'workstreams',label:'+ Workstreams',title:'Include direct Workstreams / Campaigns'});
-  if(node.depth<=2)scopeOptions.push({value:'descendants',label:'+ All Tasks',title:'Include all descendant Events'});
+  const scopeOptions: {value:typeof scope; label:string; title:string}[]=[];
+  if(node.depth<=2)scopeOptions.push({value:'descendants',label:'All levels',title:'Every Event at this level and below, tagged with its level'});
+  scopeOptions.push({value:'current',label:'L'+node.depth+' only',title:'Only Events owned by this level'});
+  if(node.depth===1)scopeOptions.push({value:'workstreams',label:'L1 + L2',title:'This level and its direct Workstreams / Campaigns'});
   const [archived,setArchived]=useState(false),[offset,setOffset]=useState(0),[error,setError]=useState(''),[creating,setCreating]=useState(false);
   const [editorEpoch,setEditorEpoch]=useState(0);
   const [sideWidth,setSideWidth]=useState<number|null>(null);
   const layout=useRef<HTMLDivElement>(null);
   const clamp=(width:number)=>Math.round(Math.max(230,Math.min((layout.current?.clientWidth??900)*.48,width)));
   const eventId=params.get('event'),draftId=params.get('draft'),pageId=params.get('page'),noteId=params.get('note');
+  // V3.8: ?source=<item> narrows the one L1 Journal to an item and everything below it.
+  const under=params.get('source');
   const tree=useQuery<TreeView>('tree',s=>get('tree',{}, {signal:s}));
-  const result=useQuery<Timeline>('notebook-v36-events:'+JSON.stringify([node.id,scope,kind,effectiveSource,from,to,q,tag,archived,offset]),
-    s=>get('notebook-v36-events',{id:node.id,scope,kind,source:effectiveSource,from,to,q,tag,archived:archived?'1':undefined,offset,limit:40},{signal:s}));
+  const result=useQuery<Timeline>('notebook-v36-events:'+JSON.stringify([node.id,scope,kind,effectiveSource,from,to,q,tag,archived,offset,under]),
+    s=>get('notebook-v36-events',{id:node.id,scope,kind,source:effectiveSource,from,to,q,tag,archived:archived?'1':undefined,offset,limit:40,under:under||undefined},{signal:s}));
   const detailKey='notebook-v36-event:'+node.id+':'+(eventId??pageId??noteId??'none');
   const detail=useQuery<Event>(detailKey,s=>get('notebook-v36-event',{id:node.id,event:eventId,page:pageId,note:noteId},{signal:s}),{enabled:Boolean(eventId||pageId||noteId)&&!draftId});
   const draft=useQuery<BodyPage>('notebook-v36-draft:'+node.id+':'+draftId,s=>get('notebook-v36-draft',{id:node.id,page:draftId},{signal:s}),{enabled:Boolean(draftId)});
@@ -289,7 +322,7 @@ export function JournalWorkspace({node,params}:{node:NodeDTO;params:URLSearchPar
   useEffect(()=>{
     if(!draftId&&!eventId&&event?.id)navigate(eventUrl(node.id,event.id)+(params.get('block')?'&block='+encodeURIComponent(params.get('block')!):''),{replace:true});
   },[draftId,eventId,event?.id,node.id]);
-  const begin=async()=>{setError('');setCreating(true);try{await startEventDraft(node.id);}catch(err){setError(describeError(err));}finally{setCreating(false);}};
+  const begin=async()=>{setError('');setCreating(true);try{await startEventDraft(node.id,undefined,under);}catch(err){setError(describeError(err));}finally{setCreating(false);}};
   const saved=(value:Event,_first:boolean,clean:boolean)=>{
     setData('notebook-v36-event:'+node.id+':'+value.id,value);
     if(draftId&&clean)navigate(eventUrl(node.id,value.id),{replace:true});
@@ -299,11 +332,15 @@ export function JournalWorkspace({node,params}:{node:NodeDTO;params:URLSearchPar
   const linkedView=params.get('view')==='linked';
   const linked=useQuery<{linkedPages:RefPage[]}>('notebook-sections:'+node.id,s=>get('notebook-sections',{id:node.id},{signal:s}),{enabled:linkedView});
   const scopeNodes=(tree.data?.nodes??[]).filter(n=>n.id===node.id||(scope==='workstreams'?n.parentId===node.id&&(n.kind==='workstream'||n.kind==='campaign'):scope==='descendants'&&nodeChain(tree.data,n.id).some(p=>p.id===node.id)));
-  const emptyActive=result.data?.total===0&&!kind&&!source&&!from&&!to&&!q&&!tag&&!archived&&!eventId&&!draftId&&!pageId&&!noteId&&!linkedView;
+  const emptyActive=result.data?.total===0&&!kind&&!source&&!from&&!to&&!q&&!tag&&!archived&&!eventId&&!draftId&&!pageId&&!noteId&&!linkedView&&!under;
   // An empty active stream may still have archived Events. Retain the
   // archive filter in that case instead of hiding the restore entry point.
   const archivedCount=useQuery<Timeline>('notebook-v36-empty-archive:'+node.id+':'+scope+':'+effectiveSource,
     s=>get('notebook-v36-events',{id:node.id,scope,source:effectiveSource,archived:'1',limit:1,offset:0},{signal:s}),{enabled:emptyActive});
+  const underNode=under?tree.data?.nodes.find(n=>n.id===under):undefined;
+  const underChip=under?<button type="button" className="btn quiet-chip kbw-journal-under" onClick={()=>{
+    const next=new URLSearchParams(params);next.delete('source');navigate(nodePath(node.id,'notes')+(next.toString()?'?'+next.toString():''));
+  }}>{'Showing '+(underNode?'L'+underNode.depth+' · '+underNode.title:'one item')+' ×'}</button>:null;
   const scopeControl=scopeOptions.length>1?<div className="kbw-journal-scope" role="group" aria-label="Timeline scope">
     {scopeOptions.map(option=><button key={option.value} type="button" title={option.title} aria-pressed={scope===option.value} onClick={()=>{setScope(option.value);setSource('');setOffset(0);}}>{option.label}</button>)}
   </div>:null;
@@ -318,6 +355,7 @@ export function JournalWorkspace({node,params}:{node:NodeDTO;params:URLSearchPar
     <aside className="kbw-journal-sidebar" aria-label="Journal Timeline">
       {newEvent}
       <div className="kbw-journal-sidebar-head"><strong>Journal Timeline</strong><span className="muted">{result.data?.total??0} Events · newest first</span></div>
+      {underChip}
       {scopeControl}
       <input aria-label="Search Events" type="search" placeholder="Search Events…" value={q} onChange={e=>{setQ(e.target.value);setOffset(0);}}/>
       <details className="kbw-journal-filters"><summary>Filters</summary>
@@ -333,7 +371,7 @@ export function JournalWorkspace({node,params}:{node:NodeDTO;params:URLSearchPar
       {result.data?.items.map((item,i)=><li key={item.eventId} className="kbw-journal-row" data-event-id={item.eventId}>
         {i===0||result.data!.items[i-1]?.date.slice(0,7)!==item.date.slice(0,7)?<p className="kbw-journal-month">{new Intl.DateTimeFormat(undefined,{month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(item.date.slice(0,7)+"-01T00:00:00Z"))}</p>:null}
         <button className={eventId===item.eventId?'is-active':''} aria-current={eventId===item.eventId?"true":undefined} type="button" onClick={()=>navigate(eventUrl(node.id,item.eventId))}>
-          <span className="kbw-journal-event-meta"><time dateTime={item.date}>{item.date}{item.eventTime?" · "+item.eventTime+(item.statusChange&&item.timezone==='UTC'?" UTC":""):""}</time><span className="kbw-journal-kind" data-kind={item.kind}>{item.kind}</span>{item.tags?.includes('tasks')?<span className="kbw-journal-task-tag">tasks</span>:null}</span><strong>{item.title}</strong>{item.statusChange?<span className="kbw-journal-status-flow"><span data-status={item.statusChange.old_status}>{item.statusChange.old_status}</span><span aria-hidden="true">→</span><span data-status={item.statusChange.new_status}>{item.statusChange.new_status}</span></span>:null}{scope!=='current'?<span className="kbw-journal-origin" aria-label={'Event source: '+item.sourcePath.map(p=>p.title).join(' / ')}>{(item.sourcePath.at(-1)?.id===node.id?[{id:node.id,title:'L'+node.depth}]:item.sourcePath.slice(node.depth===1?1:node.depth-1)).map((p,j)=><span className="kbw-journal-origin-part" key={p.id}>{j>0?<span aria-hidden="true">→</span>:null}<span className="kbw-journal-origin-tag">{p.title}</span></span>)}</span>:null}
+          <span className="kbw-journal-event-meta"><time dateTime={item.date}>{item.date}{item.eventTime?" · "+item.eventTime+(item.statusChange&&item.timezone==='UTC'?" UTC":""):""}</time><span className="kbw-journal-kind" data-kind={item.kind}>{item.kind}</span>{item.tags?.includes('tasks')?<span className="kbw-journal-task-tag">tasks</span>:null}</span><strong>{item.title}</strong>{item.statusChange?<span className="kbw-journal-status-flow"><span data-status={item.statusChange.old_status}>{item.statusChange.old_status}</span><span aria-hidden="true">→</span><span data-status={item.statusChange.new_status}>{item.statusChange.new_status}</span></span>:null}{scope!=='current'?<span className="kbw-journal-origin" aria-label={'Event source: '+item.sourcePath.map(p=>p.title).join(' / ')}><span className="kbw-journal-origin-level">L{item.sourcePath.length}</span>{(item.sourcePath.at(-1)?.id===node.id?[]:item.sourcePath.slice(node.depth===1?1:node.depth-1)).map((p,j)=><span className="kbw-journal-origin-part" key={p.id}>{j>0?<span aria-hidden="true">→</span>:null}<span className="kbw-journal-origin-tag">{p.title}</span></span>)}</span>:null}
         </button>
       </li>)}
       </ol>
@@ -348,7 +386,7 @@ export function JournalWorkspace({node,params}:{node:NodeDTO;params:URLSearchPar
     <main className="kbw-journal-canvas" aria-label="Event detail">
       {body?<button className="btn kbw-journal-back" type="button" onClick={()=>navigate(eventUrl(node.id))}>← Timeline</button>:null}
       {error?<p role="alert" className="notebook-error">{error}</p>:null}
-      {linkedView&&!body?<div className="kbw-journal-composer"><h3>Linked Pages</h3>{linked.data?.linkedPages.map(p=><button type="button" className="btn" key={p.id} onClick={()=>navigate(nodePath(p.owner_id,'notes')+'?page='+encodeURIComponent(p.id))}>{p.title}</button>)}{linked.data?.linkedPages.length===0?<p className="muted">No linked Pages.</p>:null}</div>:body?<EventComposer key={body.id+':'+editorEpoch} node={node} initialEvent={draftId?undefined:event} page={body} reference={params.get('reference')??undefined}
+      {linkedView&&!body?<div className="kbw-journal-composer"><h3>Linked Pages</h3>{linked.data?.linkedPages.map(p=><button type="button" className="btn" key={p.id} onClick={()=>navigate(nodePath(p.owner_id,'notes')+'?page='+encodeURIComponent(p.id))}>{p.title}</button>)}{linked.data?.linkedPages.length===0?<p className="muted">No linked Pages.</p>:null}</div>:body?<EventComposer key={body.id+':'+editorEpoch} node={node} initialEvent={draftId?undefined:event} page={body} reference={params.get('reference')??undefined} presetTag={under}
         tree={tree.data} onSaved={saved} onRestored={value=>{setData('notebook-v36-event:'+node.id+':'+value.id,value);setEditorEpoch(v=>v+1);refresh();}} onClose={()=>navigate(eventUrl(node.id))}/>:<div className="notebook-page-empty">
         {detail.status==='error'||draft.status==='error'?'Unable to load this Event or draft.':
           eventId||draftId||pageId||noteId?'Loading Event…':'Select an Event on the timeline.'}

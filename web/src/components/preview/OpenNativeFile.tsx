@@ -16,21 +16,21 @@ export function OpenNativeFile({ fileId, name, expectedRevision }: { fileId: str
         'application/json');
       // No persistent success popover: the button's hover tooltip already explains the action.
     } catch (error) {
-      setErrorText(`无法在 Windows 主机打开文件：${describeError(error)}。可改用下载原件。`);
+      setErrorText(`Could not open the file on the Windows host: ${describeError(error)}. You can download the original instead.`);
     } finally {
       setBusy(false);
     }
   };
   return <span className="file-open-location">
     <button type="button" className="material-icon-btn material-native-open" disabled={busy}
-      title={`使用 Windows 默认应用打开：${name}（在运行 KB_Work 的 Windows 电脑上）`}
-      aria-label={`Windows 打开文件: ${name}`} onClick={() => void open()}>
-      <Icon name="open" size={16}/><span>Windows 打开</span>
+      title={`Open with the default Windows app: ${name} (on the Windows PC running KB_Work)`}
+      aria-label={`Open in Windows: ${name}`} onClick={() => void open()}>
+      <Icon name="open" size={16}/><span>Open in Windows</span>
     </button>
     {errorText ? <span className="file-open-status" role="alert">
       <span>{errorText}</span>
-      <button type="button" className="file-open-status-close" aria-label="关闭打开文件错误提示"
-        title="关闭提示" onClick={() => setErrorText(null)}>×</button>
+      <button type="button" className="file-open-status-close" aria-label="Dismiss file open error"
+        title="Dismiss" onClick={() => setErrorText(null)}>×</button>
     </span> : null}
   </span>;
 }

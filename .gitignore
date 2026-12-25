@@ -184,6 +184,10 @@
 !/tools/work_notebook_v35.py
 !/tools/work_notebook_v36.py
 !/tools/work_notebook_v36_migrate.py
+!/tools/work_notebook_v37.py
+!/tools/work_notebook_v38.py
+!/tools/work_notebook_v39.py
+!/tools/work_capture.py
 !/tools/work_notebook_purge.py
 !/tools/work_provider_vault.py
 !/tools/work_release_gate.py

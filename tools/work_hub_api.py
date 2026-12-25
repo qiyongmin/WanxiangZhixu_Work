@@ -29,6 +29,10 @@ import work_notebook as notebook
 import work_notebook_v34 as notebook_v34
 import work_notebook_v35 as notebook_v35
 import work_notebook_v36 as notebook_v36
+import work_notebook_v37 as notebook_v37
+import work_notebook_v38 as notebook_v38
+import work_notebook_v39 as notebook_v39
+import work_capture as capture
 import work_materials_v40 as materials_v40
 import work_material_families as families
 import work_resource_packages as resource_packages
@@ -49,7 +53,7 @@ GET_VIEWS = ("materials-v5","material-family-list","material-family-resolve","sc
              "notebook-timeline", "notebook-v35-status", "notebook-v35-page",
              "notebook-v35-search", "notebook-v35-email-preview", "notebook-v35-page-options",
              "notebook-v35-staged", "notebook-v35-history", "notebook-delete-preview",
-             "notebook-v36-status", "notebook-v36-event", "notebook-v36-events", "notebook-v36-reference-tree", "notebook-v36-draft", "notebook-v36-event-history", "materials-v40-status", "materials-v40-list", "materials-v40-detail", "materials-v40-search", "materials-v40-package", "materials-v40-note-options")
+             "notebook-v36-status", "notebook-v36-event", "notebook-v36-events", "notebook-v36-reference-tree", "notebook-v36-draft", "notebook-v36-event-history", "notebook-v37-status", "notebook-v38-status", "notebook-v39-status", "notebook-v39-tree", "notebook-v39-cards", "notebook-v39-backlinks", "inbox", "materials-v40-status", "materials-v40-list", "materials-v40-detail", "materials-v40-search", "materials-v40-package", "materials-v40-note-options")
 POST_ACTIONS = ("material-family-change","migrate", "backup-create", "node-create", "node-update", "node-move", "node-reorder",
                 "node-lifecycle", "summary-set", "reminder-handle", "link-add", "link-remove",
                 "notes-save", "summary-rollback", "material-add", "material-remove", "material-meta",
@@ -65,7 +69,7 @@ POST_ACTIONS = ("material-family-change","migrate", "backup-create", "node-creat
                 "notebook-v35-document-save", "notebook-v35-index-page",
                 "notebook-v35-file-sync", "notebook-v35-maintenance", "notebook-permanent-delete",
                 "notebook-v36-draft-create", "notebook-v36-draft-discard", "notebook-v36-event-save",
-                "notebook-v36-event-archive", "notebook-v36-event-restore", "notebook-v36-revision-restore", "materials-v40-register", "materials-v40-draft-save", "materials-v40-publish", "materials-v40-metadata", "materials-v40-pin", "materials-v40-package-capture", "materials-v40-package-save", "materials-v40-package-publish", "materials-v40-package-discard", "materials-v40-rebase", "materials-v40-index-refresh")
+                "notebook-v36-event-archive", "notebook-v36-event-restore", "notebook-v36-revision-restore", "notebook-page-nest", "capture-note", "inbox-add", "inbox-resolve", "materials-v40-register", "materials-v40-draft-save", "materials-v40-publish", "materials-v40-metadata", "materials-v40-pin", "materials-v40-package-capture", "materials-v40-package-save", "materials-v40-package-publish", "materials-v40-package-discard", "materials-v40-rebase", "materials-v40-index-refresh")
 MULTI_PARAMS = frozenset(k + s for k in ("status", "priority", "tag", "section") for s in ("", "[]"))
 UNMIGRATED_OK = frozenset({"schema", "migrate", "backup-create"})
 _ROOT = Path(__file__).resolve().parents[1]
@@ -240,7 +244,8 @@ def _view_materials_v3(params, ctx, db):
         q=params.get("q") or "", limit=params.get("limit") or 100,
         offset=params.get("offset") or 0, format_filter=params.get("format") or "",
         source=params.get("source") or "", purpose=params.get("purpose") or "",
-        tag_filter=_first(params.get("tag")) or "", sort_by=params.get("sort") or "created")
+        tag_filter=_first(params.get("tag")) or "", sort_by=params.get("sort") or "created",
+        scope=params.get("scope") or "")
 
 
 def _view_tasks(params, ctx, db):
@@ -317,6 +322,13 @@ _VIEWS = {"materials-v5":_view_materials_v3,
           "notebook-timeline":_view_notebook_timeline,
           "notebook-delete-preview":lambda params,ctx,db: notebook_purge.preview(params,path=db),
           "notebook-v36-status":lambda params,ctx,db: notebook_v36.status(db),
+          "notebook-v37-status":lambda params,ctx,db: notebook_v37.status(db),
+          "notebook-v38-status":lambda params,ctx,db: notebook_v38.status(db),
+          "notebook-v39-status":lambda params,ctx,db: notebook_v39.status(db),
+          "notebook-v39-tree":lambda params,ctx,db: notebook_v39.tree_view(params,db),
+          "notebook-v39-cards":lambda params,ctx,db: notebook_v39.cards_view(params,db),
+          "notebook-v39-backlinks":lambda params,ctx,db: notebook_v39.backlinks_view(params,db),
+          "inbox":lambda params,ctx,db: capture.inbox_view(params,path=db),
           "notebook-v36-event":lambda params,ctx,db: notebook_v36.event_view(params,path=db),
           "notebook-v36-events":lambda params,ctx,db: notebook_v36.timeline(params,path=db),
           "notebook-v36-reference-tree":lambda params,ctx,db: notebook_v36.reference_tree(params,path=db),
@@ -457,6 +469,10 @@ _ACTIONS = {"material-family-change":_node_action(families.change),
             "notebook-v36-event-archive": _node_action(notebook_v36.event_lifecycle),
             "notebook-v36-event-restore": _node_action(notebook_v36.event_lifecycle),
             "notebook-v36-revision-restore": _node_action(notebook_v36.restore_revision),
+            "notebook-page-nest": _node_action(notebook_v39.nest_action),
+            "capture-note": _node_action(capture.capture_note),
+            "inbox-add": _node_action(capture.inbox_add),
+            "inbox-resolve": _node_action(capture.inbox_resolve),
             "notebook-v35-migrate": lambda body,ctx,db: notebook_v35.migrate(path=db),
             "notebook-v35-document-save": _node_action(notebook_v35.document_save),
             "notebook-v35-index-page": lambda body,ctx,db: notebook_v35.index_page(body.get("pageId"),path=db),

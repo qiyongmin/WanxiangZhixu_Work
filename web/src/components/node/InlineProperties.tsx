@@ -4,7 +4,7 @@ import { localNow } from '../../lib/dates';
 import { notifyDraftChange, registerEditor } from '../../lib/draftGuard';
 import { describeError } from '../../lib/errors';
 import { isConflict } from '../../lib/nodeData';
-import { updateNode } from '../../lib/taskWrite';
+import { offerUndoDone, updateNode } from '../../lib/taskWrite';
 import { PRIORITIES, STATUSES, type NodeDTO, type NodeUpdateBody, type TasksView } from '../../lib/types';
 import { Icon } from '../icons';
 
@@ -84,12 +84,17 @@ export function InlineProperties({node}: {node: NodeDTO}) {
 
   const choose = (field:Field,value:string) => {
     if(field==='status' && value==='Done') {
+      const previous=current.current.status;
+      // Nothing open underneath: complete in one click and offer Undo instead of a confirmation step.
+      if(!node.childCount) {
+        setOpen(null);
+        void submit(field,value).then(ok=>{if(ok)offerUndoDone(node.id,node.title,previous);});
+        return;
+      }
       setOpen(null);setConfirmDone(true);setOpenChildren(null);
-      if(node.childCount) {
-        void get<TasksView>('tasks',{scope:'node',id:node.id,direct:1,now:localNow()})
-          .then(data=>setOpenChildren(data.items.filter(item=>item.status!=='Done').length))
-          .catch(()=>setOpenChildren(null));
-      } else setOpenChildren(0);
+      void get<TasksView>('tasks',{scope:'node',id:node.id,direct:1,now:localNow()})
+        .then(data=>setOpenChildren(data.items.filter(item=>item.status!=='Done').length))
+        .catch(()=>setOpenChildren(null));
       return;
     }
     void submit(field,value);
@@ -99,7 +104,7 @@ export function InlineProperties({node}: {node: NodeDTO}) {
   const fields:Field[]=['status','priority','dueDate'];
   return <div ref={element} className="inline-node-properties" data-inline-node={node.id}>
     <div className="inline-node-property-list">
-      {fields.map(field=><div key={field} className="inline-property-control">
+      {fields.map(field=><div key={field} className="inline-property-control" data-empty={!valueOf(node,field)&&open!==field?'true':undefined}>
         <button type="button" className="inline-property-chip" aria-label={'Edit '+fieldName[field]+': '+(valueOf(node,field)||'Not set')}
           aria-expanded={open===field} disabled={busy||Boolean(node.archivedAt)}
           onClick={()=>{setOpen(open===field?null:field);if(field==='dueDate')setDueDraft(node.dueDate??'');}}>

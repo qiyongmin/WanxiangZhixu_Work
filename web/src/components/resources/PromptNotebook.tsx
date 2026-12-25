@@ -185,7 +185,7 @@ export function PromptNotebook({ id }: { id?: string }) {
               name.startsWith('Workflow')?'repeat':'folder'}/>
             <span>{name}</span><small>{items.filter(i=>i.scenarios.includes(name)).length}</small>
           </button>)}
-          <div className="pn-sidebar-note">一份 Prompt 可属于多个场景，Role 与 Timing 可以交叉筛选。</div>
+          <div className="pn-sidebar-note">A prompt can belong to several scenarios. Filter by Role and Timing together.</div>
         </aside>
         <div className="pn-list-pane">
           <div className="pn-list-title"><strong>Prompts <span>{filtered.length}</span></strong>
@@ -212,7 +212,7 @@ export function PromptNotebook({ id }: { id?: string }) {
               <span className="pn-item-foot"><em>{ROLES.find(([r])=>r===item.role)?.[1]}</em>
                 <span>{TIMINGS.find(([t])=>t===item.timing)?.[1]}</span></span>
             </button>)}
-            {!filtered.length && <div className="pn-list-empty">没有符合条件的 Prompt。<button onClick={newPrompt}>新建一个</button></div>}
+            {!filtered.length && <div className="pn-list-empty">No prompts match the filters. <button onClick={newPrompt}>Create one</button></div>}
           </div>
         </div>
         <section className="pn-editor-pane">
@@ -223,8 +223,8 @@ export function PromptNotebook({ id }: { id?: string }) {
             current ? <PromptEditor key={current.id} item={current} busy={busy} run={run}
               saved={()=>refresh()} notice={setNotice}/> :
             <div className="pn-empty-detail"><Icon name="file-text" size={32}/>
-              <h3>{id ? 'Loading Prompt…' : '你的 Prompt 知识库'}</h3>
-              <p>选择左侧 Prompt 查看、编辑或复制。也可以创建新模板，将好用的指令保存下来。</p>
+              <h3>{id ? 'Loading Prompt…' : 'Your prompt library'}</h3>
+              <p>Select a prompt on the left to view, edit or copy it, or create a new template to save useful instructions.</p>
               {!id&&<button className="btn btn-primary" onClick={newPrompt}><Icon name="plus"/> Create Prompt</button>}
             </div>}
         </section>
@@ -575,7 +575,7 @@ function FlowWorkspace({flows,prompts,busy,run,openPrompt}:{
         <Icon name="chevron-right"/></button></li>)}</ol>
       <button className="btn" onClick={()=>begin(flow)}><Icon name="edit"/> Edit Flow</button>
     </article>)}
-    {!flows.length&&<div className="pn-flow-empty">还没有 Prompt Flow。创建一个，把需求澄清、Blueprint、实施和复盘串联起来。</div>}
+    {!flows.length&&<div className="pn-flow-empty">No prompt flows yet. Create one to chain requirement clarification, blueprint, implementation and review.</div>}
     </div>
   </div>;
 }

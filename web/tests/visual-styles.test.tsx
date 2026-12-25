@@ -38,7 +38,7 @@ describe('work visual skins (independent from domain and existing theme)', () =>
     click(root.querySelector('button[aria-label^="Appearance"]')!);
     expect(root.querySelector('[role="menu"]')).not.toBeNull();
     const starship = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'))
-      .find((element) => element.textContent?.includes('星舰探索'))!;
+      .find((element) => element.textContent?.includes('Starship'))!;
     click(starship);
     expect(document.documentElement.dataset.visualStyle).toBe('starship');
     expect(window.localStorage.getItem(`${PREFIX}visual-style`)).toBe('"starship"');
@@ -50,7 +50,7 @@ describe('work visual skins (independent from domain and existing theme)', () =>
 
     click(root.querySelector('button[aria-label^="Appearance"]')!);
     const defaultButton = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'))
-      .find((element) => element.textContent?.includes('风格 · 当前默认'))!;
+      .find((element) => element.textContent?.includes('Style · Default'))!;
     click(defaultButton);
     expect(document.documentElement.dataset.visualStyle).toBe('default');
     expect(root.querySelector('[data-testid="work-content"]')).toBe(content);

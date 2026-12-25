@@ -71,7 +71,8 @@ interface Props {
 
 /** WAI-ARIA tree：role=tree/treeitem/group，roving tabindex，展开状态存 kbw:v1:tree-expanded。 */
 export function LeftTree({ view, selectedId }: Props) {
-  const model = useMemo(() => buildModel(view), [view]);
+  // V3.8: the tree shows L1 and L2; L3 tasks open inside their L2 page.
+  const model = useMemo(() => buildModel(view, 2), [view]);
   const [savedIds, setSavedIds] = useState<string[]>(() => readJson(KEYS.treeExpanded, validateStringArray, []));
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [sectionMoving, setSectionMoving] = useState(false);
@@ -210,7 +211,7 @@ export function LeftTree({ view, selectedId }: Props) {
     if (!source || !target || source.kind!=='node' || target.kind!=='node' ||
         !source.node || !target.node || source.parentKey!==target.parentKey ||
         source.node.depth>3 || target.node.depth>3) {
-      setNodeError('只能在同一父节点下调整 L1 / L2 / L3 的顺序；跨层级不会改变归属。');
+      setNodeError('L1 / L2 / L3 items can only be reordered within the same parent; moving across levels does not change ownership.');
       return;
     }
     const siblings=(model.childrenOf.get(source.parentKey)??[]).filter(key=>model.items.get(key)?.kind==='node');

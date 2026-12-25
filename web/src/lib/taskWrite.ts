@@ -1,7 +1,9 @@
 // Task 写入：node-update / reminder-handle / link-*；成功后统一走失效矩阵。
-import { post } from './api';
+import { get, post } from './api';
+import { describeError } from './errors';
 import { afterWrite, invalidateTaskData } from './nodeData';
-import type { LinkBody, NodeResult, NodeUpdateBody, TasksView } from './types';
+import { showNotice } from './notice';
+import type { LinkBody, NodeDTO, NodeResult, NodeUpdateBody, Status, TasksView } from './types';
 import { setData } from './queryCache';
 
 export interface UpdateResult extends NodeResult {
@@ -21,6 +23,26 @@ export async function updateNode(
 }
 
 export type ReminderAction = { kind: 'handled' } | { kind: 'snooze'; minutes: 10 | 60 | 1440 };
+
+/**
+ * Toast after a one-click completion. Undo restores the previous status with
+ * the latest Revision (a normal node-update, so history stays intact).
+ */
+export function offerUndoDone(id: string, title: string, previous: Status): void {
+  showNotice(`Done: ${title}`, {
+    label: 'Undo',
+    run: async () => {
+      try {
+        const latest = await get<NodeDTO>('node', { id });
+        if (latest.status !== 'Done') return;
+        await updateNode(id, latest.revision, { status: previous });
+        showNotice(`Restored to ${previous}: ${title}`);
+      } catch (error) {
+        showNotice(`Undo failed: ${describeError(error)}`);
+      }
+    },
+  });
+}
 
 export async function handleReminder(
   id: string,

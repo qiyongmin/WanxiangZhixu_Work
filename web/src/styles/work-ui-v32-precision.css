@@ -5,7 +5,6 @@
 
 /* L1 / L2 / L3 primary navigation — typography + a single fine baseline.
    Existing L2/L3 .tab and L1 .l1-panel-button keep their click targets. */
-.node-detail-focus .focus-tabs,
 .l1-project-canvas .l1-canvas-tabs{
   display:flex;
   align-items:center;
@@ -20,7 +19,6 @@
   overflow-x:auto;
   scrollbar-width:thin;
 }
-.node-detail-focus .focus-tabs .tab,
 .l1-project-canvas .l1-canvas-tabs .l1-panel-button{
   position:relative;
   display:inline-flex;
@@ -42,14 +40,12 @@
   white-space:nowrap;
   cursor:pointer;
 }
-.node-detail-focus .focus-tabs .tab:hover,
 .l1-project-canvas .l1-canvas-tabs .l1-panel-button:hover{
   background:transparent;
   color:var(--accent-text);
   border-color:transparent;
   box-shadow:none;
 }
-.node-detail-focus .focus-tabs .tab.is-active,
 .l1-project-canvas .l1-canvas-tabs .l1-panel-button.is-active{
   color:var(--accent-text);
   background:transparent;
@@ -58,7 +54,6 @@
   box-shadow:none;
   font-weight:750;
 }
-.node-detail-focus .focus-tabs .tab.is-active::after,
 .l1-project-canvas .l1-canvas-tabs .l1-panel-button.is-active::after{
   content:'';
   position:absolute;
@@ -69,60 +64,16 @@
   background:var(--accent);
   pointer-events:none;
 }
-.node-detail-focus .focus-tabs .tab:focus-visible,
 .l1-project-canvas .l1-canvas-tabs .l1-panel-button:focus-visible{
   outline:2px solid var(--focus-ring);
   outline-offset:-3px;
   border-radius:var(--radius);
 }
-.node-detail-focus .focus-tabs .menu-wrap,
 .l1-project-canvas .l1-canvas-tabs .menu-wrap{
   margin-inline-start:auto;
 }
 
 /* Secondary Notebook / Timeline / Linked Pages navigation uses the same vocabulary. */
-.notebook-v3 .notebook-view-switch{
-  width:100%;
-  gap:var(--sp-3);
-  padding:0;
-  border:0;
-  border-bottom:1px solid var(--border);
-  border-radius:0;
-  background:transparent;
-  box-shadow:none;
-}
-.notebook-v3 .notebook-view-switch button{
-  position:relative;
-  flex:0 0 auto;
-  min-height:40px;
-  padding:var(--sp-2) var(--sp-1) var(--sp-3);
-  background:transparent;
-  box-shadow:none;
-  border:0;
-  border-radius:0;
-  color:var(--text-muted);
-  font-size:var(--fs-compact);
-  font-weight:620;
-}
-.notebook-v3 .notebook-view-switch button[aria-pressed="true"]{
-  background:transparent;
-  box-shadow:none;
-  color:var(--accent-text);
-  font-weight:750;
-}
-.notebook-v3 .notebook-view-switch button[aria-pressed="true"]::after{
-  content:'';
-  position:absolute;
-  height:2px;
-  inset-inline:var(--sp-1);
-  bottom:-1px;
-  border-radius:var(--radius-pill);
-  background:var(--accent);
-}
-.notebook-v3 .notebook-view-switch button:focus-visible{
-  outline:2px solid var(--focus-ring);
-  outline-offset:-3px;
-}
 
 /* Reuse existing per-Section stable tone ID; keep only the tiny colored dot and
    a restrained two-pixel active top rail. Color is never the sole selected cue. */
@@ -293,9 +244,7 @@
   box-shadow:none;
 }
 @media(max-width:650px){
-  .node-detail-focus .focus-tabs,
   .l1-project-canvas .l1-canvas-tabs{gap:var(--sp-2);padding-inline:0}
-  .node-detail-focus .focus-tabs .tab,
   .l1-project-canvas .l1-canvas-tabs .l1-panel-button{
     min-height:44px;
     padding-inline:var(--sp-2);

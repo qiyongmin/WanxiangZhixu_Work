@@ -43,7 +43,6 @@
 .notebook-v34-view-tabs button[aria-pressed="true"]{
   border-bottom-color:var(--accent);color:var(--accent-text);font-weight:780;
 }
-.notebook-v34-section-label{font-size:var(--fs-compact);color:var(--text-muted)}
 .notebook-v3 .notebook-v34-topline .notebook-top-utilities{margin-inline-start:auto}
 .notebook-v3 .notebook-v34-section-actions{
   min-height:0;position:relative;display:flex;align-items:center;justify-content:flex-end;
@@ -292,3 +291,12 @@
   .notebook-v3 .notebook-v34-stream li>button>span:last-child{white-space:normal}
 }
 
+/* Notes V3.7 Project Notebook: quiet source label for Pages written at a sub-level. */
+.notebook-v3 .notebook-page-row .notebook-page-source{
+  font-style:normal;margin-inline-end:6px;padding:0 6px;border-radius:var(--radius-pill);
+  background:var(--bg-subtle);color:var(--text-muted);
+  max-width:12em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:bottom}
+.notebook-canvas-status .notebook-page-owner{font-size:var(--fs-compact);color:var(--text-muted)}
+.notebook-canvas-status .notebook-page-owner::before{content:"· "}
+.notebook-v3 .notebook-page-level-filter{display:block;margin:0 0 var(--sp-2)}
+.notebook-v3 .notebook-page-level-filter select{width:100%;min-width:0;text-overflow:ellipsis}

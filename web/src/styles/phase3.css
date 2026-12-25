@@ -109,13 +109,6 @@
 }
 
 /* 资料 */
-.material-list li {
-  align-items: center;
-}
-.material-title {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
 
 /* Preview_Drawer：原生 <dialog> 样式化为右侧抽屉 */
 dialog.drawer {

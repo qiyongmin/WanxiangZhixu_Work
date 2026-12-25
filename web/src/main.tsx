@@ -58,6 +58,8 @@ import './styles/prompt-notebook-v2.css';
 import './styles/resources-workspaces-v2.css';
 import './styles/agent-journal-v2.css';
 import './styles/workbench-finish.css';
+import './styles/page-layout-v39.css';
+import './styles/notebook-v310-quiet.css';
 
 initTheme();
 initVisualStyle();

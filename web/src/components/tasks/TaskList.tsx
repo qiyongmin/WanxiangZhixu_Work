@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import { useListNav } from '../../lib/keyboard';
 import { L, L2 } from '../../lib/labels';
 import { navigate, nodePath } from '../../lib/router';
@@ -13,20 +13,26 @@ interface Props {
   onStatusChange?: (task: TaskRow, to: Status) => void;
   inlineDue?: boolean;
   sourceLinks?: boolean;
+  expandedId?: string | null;
+  onToggleExpand?: (id: string) => void;
+  renderExpanded?: (task: TaskRow) => ReactNode;
 }
 
 /** Task 列表：J/K/Enter 导航；`content-visibility:auto` 让 500 条无需虚拟化。 */
-export function TaskList({ tasks, today, focusId, onStatusChange, inlineDue, sourceLinks }: Props) {
+export function TaskList({ tasks, today, focusId, onStatusChange, inlineDue, sourceLinks, expandedId, onToggleExpand, renderExpanded }: Props) {
   const ids = useMemo(() => tasks.map((task) => task.id), [tasks]);
   const nav = useListNav(ids, (id) => navigate(nodePath(id)));
   const { setActiveId } = nav;
 
   useEffect(() => {
-    if (!focusId) return;
+    const target = focusId ?? expandedId;
+    if (!target) return;
     const row = Array.from(document.querySelectorAll<HTMLElement>('[data-task-id]')).find(
-      (element) => element.dataset.taskId === focusId,
+      (element) => element.dataset.taskId === target,
     );
     row?.scrollIntoView?.({ block: 'center' });
+    // Scroll only when the requested row changes, not on every expand toggle.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusId, ids]);
 
   return (
@@ -48,7 +54,8 @@ export function TaskList({ tasks, today, focusId, onStatusChange, inlineDue, sou
             onActivate={setActiveId}
             onStatusChange={onStatusChange}
             inlineDue={inlineDue} sourceLinks={sourceLinks}
-          />
+            expanded={expandedId === task.id} onToggleExpand={onToggleExpand}
+          >{expandedId === task.id && renderExpanded ? renderExpanded(task) : null}</TaskRowItem>
         ))}
       </ul>
     </div>

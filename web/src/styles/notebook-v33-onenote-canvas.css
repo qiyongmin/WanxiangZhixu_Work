@@ -10,16 +10,6 @@
   min-height:560px;
   overflow:hidden;
 }
-.notebook-v3>.notebook-view-switch{
-  padding:0 var(--sp-3);
-  background:var(--surface);
-  min-height:44px;
-  border:0;
-  border-bottom:1px solid var(--border);
-  gap:var(--sp-3);
-  border-radius:0;
-}
-.notebook-v3 .notebook-view-switch button{font-size:var(--fs-compact);min-height:43px}
 .notebook-top-utilities{
   display:flex;
   align-items:center;
@@ -40,7 +30,6 @@
   color:var(--text-muted);
 }
 .notebook-v3 .notebook-top-utilities .btn:hover{background:var(--bg-subtle);color:var(--accent-text)}
-.notebook-quick-label{font-size:var(--fs-compact)}
 .notebook-v3 .notebook-section-tabs{
   padding:0 var(--sp-3);
   min-height:45px;
@@ -165,7 +154,6 @@
 }
 .notebook-canvas-status .notebook-save-status{color:var(--st-done-fg)}
 .notebook-canvas-status .notebook-error{font-size:var(--fs-compact);max-width:100%;overflow-wrap:anywhere}
-.notebook-agent-note{color:var(--st-waiting-fg)}
 .notebook-v3 .notebook-canvas-editor .note-card{
   flex:1;
   display:flex;
@@ -385,6 +373,4 @@
     min-height:380px;
     padding:var(--sp-4);
   }
-  .notebook-v3>.notebook-view-switch{padding:0 var(--sp-2)}
-  .notebook-v3 .notebook-top-utilities .notebook-quick-label{display:none}
 }

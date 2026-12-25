@@ -70,7 +70,7 @@ describe('KB_Work V4.0 dual UI layout', () => {
     try {
       expect(hasUnsavedDraft()).toBe(true);
       click(selector(root));
-      let choices = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')).filter(item=>item.textContent?.includes('布局 ·'));
+      let choices = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')).filter(item=>item.textContent?.includes('Layout ·'));
       expect(choices.map((item) => item.getAttribute('aria-checked'))).toEqual(['true','false']);
       click(choices[1]!);
       expect(document.documentElement.dataset.uiLayout).toBe('precision');
@@ -81,7 +81,7 @@ describe('KB_Work V4.0 dual UI layout', () => {
       expect(main.scrollTop).toBe(120);
       expect(hasUnsavedDraft()).toBe(true);
       click(selector(root));
-      choices = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')).filter(item=>item.textContent?.includes('布局 ·'));
+      choices = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')).filter(item=>item.textContent?.includes('Layout ·'));
       expect(choices.map((item) => item.getAttribute('aria-checked'))).toEqual(['false','true']);
       click(choices[0]!);
       expect(document.documentElement.hasAttribute('data-ui-layout')).toBe(false);

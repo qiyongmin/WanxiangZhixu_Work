@@ -26,7 +26,8 @@ export interface TreeModel {
   sectionIds: Set<string>;
 }
 
-export function buildModel(view: TreeView): TreeModel {
+/** ``maxDepth`` hides deeper Work items (V3.8: L3 tasks live inside their L2 page, not in the tree). */
+export function buildModel(view: TreeView, maxDepth = Infinity): TreeModel {
   const items = new Map<string, TreeItem>();
   const childrenOf = new Map<string | null, string[]>();
   const nodeIds = new Set<string>();
@@ -49,6 +50,7 @@ export function buildModel(view: TreeView): TreeModel {
     add(null, sectionKey(section.id));
   }
   for (const node of view.nodes) {
+    if (node.depth > maxDepth) continue;
     nodeIds.add(node.id);
     const parentIsNode = node.parentId !== null && byId.has(node.parentId);
     const parentKey = parentIsNode ? nodeKey(node.parentId as string) : sectionKey(node.sectionId);

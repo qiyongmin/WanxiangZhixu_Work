@@ -1,10 +1,4 @@
 /* Phase 4：Section 管理、File Hub 管理页、备份 / 验证 / 切换。仅通过 var(--…) 取值。 */
-.section-add {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--sp-3);
-}
 .section-list {
   list-style: none;
   margin: 0;
@@ -43,19 +37,6 @@
 }
 .rule-violations {
   margin-top: var(--sp-2);
-}
-.table-scroll {
-  overflow-x: auto;
-}
-.file-table .sha {
-  display: inline-block;
-  max-width: 24ch;
-  overflow-wrap: anywhere;
-  font-size: var(--fs-compact);
-}
-.ref-list {
-  margin: 0;
-  padding-inline-start: var(--sp-4);
 }
 .file-history {
   padding: var(--sp-3);

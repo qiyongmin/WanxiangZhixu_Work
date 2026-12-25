@@ -28,7 +28,8 @@ export function TodayFocus() {
       if (completed?.row.id === row.id) {
         await updateNode(row.id, completed.revision, { status: row.status });
         setCompleted(null);
-      } else if (await confirm(row.openChildCount)) {
+      } else if (row.openChildCount === 0 || await confirm(row.openChildCount)) {
+        // Only ask when open Sub-Tasks remain; otherwise the inline Undo is the safety net.
         const result = await updateNode(row.id, row.revision, { status: 'Done' });
         setCompleted({ row, revision: result.node.revision, index });
       }

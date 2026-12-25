@@ -118,14 +118,35 @@ function InheritedAccess({ node, tree }: { node: NodeDTO; tree: TreeView | undef
  */
 export function focusEntryTarget(node:NodeDTO,tab:TabId,path:string):string|null {
   const terminal=isTerminalL3(node);
-  if (!terminal && tab!=='tasks') return null;
-  if (terminal && tab!=='overview' && tab!=='tasks') return null;
   const params=new URLSearchParams(path.split('?')[1]??'');
-  const destination:TabId=terminal ? (params.has('preview')?'materials':'notes') : 'overview';
-  if(terminal){
-    // focus/child/scope belonged to the removed L3 Task Overview, not Notes.
+  if(terminal&&tab!=='activity'){
+    // V3.8: an L3 has no page of its own. Notes/Materials live in the L1 project;
+    // everything else opens the L2 with this task expanded in place.
+    const root=node.path[0]?.id;
     for(const old of ['focus','child','scope'])params.delete(old);
+    if(root&&(params.has('page')||params.has('event')||params.has('note'))){
+      return nodePath(root,'notes')+'?'+params.toString();
+    }
+    if(root&&(tab==='materials'||params.has('preview'))){
+      const preview=params.get('preview');
+      return nodePath(root,'materials')+(preview?'?preview='+encodeURIComponent(preview):'?level='+encodeURIComponent(node.id));
+    }
+    if(node.parentId)return nodePath(node.parentId,'overview')+'?task='+encodeURIComponent(node.id);
+    return null;
   }
+  if (terminal) return null;
+  // V3.8: L2 has no Notes/Materials tabs; they open the L1 project views filtered to this item.
+  const root=node.path[0]?.id;
+  if(root&&node.depth>=2&&tab==='notes'){
+    params.set('source',node.id);
+    return nodePath(root,'notes')+'?'+params.toString();
+  }
+  if(root&&node.depth>=2&&tab==='materials'){
+    const preview=params.get('preview');
+    return nodePath(root,'materials')+(preview?'?preview='+encodeURIComponent(preview):'?level='+encodeURIComponent(node.id));
+  }
+  if (tab!=='tasks') return null;
+  const destination:TabId='overview';
   const query=params.toString();
   const target=nodePath(node.id,destination)+(query?'?'+query:'');
   return path===target?null:target;
@@ -252,7 +273,7 @@ export function NodeDetail({ id, tab }: { id: string; tab: TabId }) {
         This bookmarked child is no longer available in this project. Showing the L1 Project Canvas.
         <button className="btn" type="button" onClick={()=>navigate(nodePath(id),{replace:true})}>Clear invalid child link</button>
       </div>:null}
-      <NodeHeader key={node.id} node={node} onDeleted={setDeleted} quickAccess={explorer ? <QuickAccess node={node}/> : focus ? <InheritedAccess node={node} tree={tree.data}/> : null} hideDescription={explorer} />
+      <NodeHeader key={node.id} node={node} onDeleted={setDeleted} quickAccess={explorer ? <QuickAccess node={node}/> : focus ? <InheritedAccess node={node} tree={tree.data}/> : null} hideDescription={explorer || focus} />
       {focus ? <>
         <FocusLegacyTasksRedirect node={node} tab={tab}/>
         <FocusWorkspace node={node} tab={tab} />

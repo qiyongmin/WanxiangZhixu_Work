@@ -223,10 +223,3 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
 }
-
-.radio-row {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: var(--sp-1) 0;
-}

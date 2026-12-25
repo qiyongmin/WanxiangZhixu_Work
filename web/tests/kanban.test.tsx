@@ -203,12 +203,11 @@ describe('Kanban 组件', () => {
     expect(statusOf(queryKey, 'a')).toBe('Planned');
   });
 
-  it('完成快捷按钮：即使没有子任务，也必须确认后才能更新 Done', async () => {
+  it('完成快捷按钮：没有未完成子任务时一键完成，不弹确认（提示条提供 Undo）', async () => {
     const tasks = [row('a', { openChildCount: 0 })];
     const { c, stub, queryKey } = mountKanban(tasks);
     click(c.querySelector('[data-task-id="a"] .board-task-details .card-complete-action') as Element);
-    expect(stub.posts).toHaveLength(0);
-    click(byText(document.querySelector('dialog[open]') as HTMLElement, 'button', 'Confirm Done'));
+    expect(document.querySelector('dialog[open]')).toBeNull();
     await flush();
     expect(stub.posts[0]).toMatchObject({ action: 'node-update', changes: { status: 'Done' } });
     expect(statusOf(queryKey, 'a')).toBe('Done');

@@ -15,7 +15,6 @@ import { CommandPalette } from './components/palette/CommandPalette';
 import { SearchPage } from './components/palette/SearchPage';
 import { CreateDialog } from './components/create/CreateDialog';
 import { QuickAdd } from './components/quickadd/QuickAdd';
-import { NotifyStatus } from './components/settings/NotifyStatus';
 import { FileHubPage } from './components/files/FileHubPage';
 import { SectionsAdmin } from './components/settings/SectionsAdmin';
 import { NodeDetail } from './components/node/NodeDetail';
@@ -168,7 +167,7 @@ export function App() {
       focus={focusContext || settingsContext || noRightPanel}
       fullWidthFocus={focusContext || settingsContext || noRightPanel}
       left={left}
-      toolbarExtra={<><AIResourceEntry route={route} /><NotifyStatus compact /><AppLink to="/settings" className="btn btn-icon settings-entry" aria-label="Settings" title="Settings"><Icon name="settings"/></AppLink></>}
+      toolbarExtra={<><AIResourceEntry route={route} /><AppLink to="/settings" className="btn btn-icon settings-entry" aria-label="Settings" title="Settings"><Icon name="settings"/></AppLink></>}
       overlays={
         <>
           <QuickAdd />

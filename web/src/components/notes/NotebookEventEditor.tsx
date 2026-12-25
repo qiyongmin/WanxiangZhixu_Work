@@ -138,7 +138,7 @@ export function NotebookEventEditor({
         onChange={e=>{setTz(e.target.value);changed();}}/></label>:null}
       <div className="notebook-event-summary">
         <div className="notebook-event-summary-heading"><strong>Summary</strong>
-          <span>支持直接粘贴网址 · 点击链接在新标签页打开</span></div>
+          <span>Paste URLs directly · links open in a new tab</span></div>
         <div ref={summaryRef} role="textbox" aria-label="Event Summary" aria-multiline="true" contentEditable
           suppressContentEditableWarning className="summary-html notebook-event-content"
           dangerouslySetInnerHTML={{__html:initialSummary.current}}

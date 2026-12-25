@@ -9,7 +9,7 @@ import { Icon, type IconName } from '../icons';
 import { AppLink } from '../AppLink';
 import { ReminderActions } from '../ReminderActions';
 import { StatusBadge } from '../StatusBadge';
-import { NotifyStatus } from '../settings/NotifyStatus';
+import { QuickDueDate } from '../tasks/QuickDueDate';
 
 export type ClarityLaneId = 'attention'|'follow'|'upcoming';
 export type ClarityItem = { group: CockpitGroupId; row: TaskRow };
@@ -75,10 +75,10 @@ export function clarityScopes(data:ClarityData):string[]{
   return [...count].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([scope])=>scope);
 }
 
-const META:Record<ClarityLaneId,{heading:string;eyebrow:string;subtitle:string;icon:IconName}>={
-  attention:{heading:'Needs Attention',eyebrow:'01 / ACT NOW',subtitle:'Overdue · Blocked · requiring a decision',icon:'bell'},
-  follow:{heading:'Needs Follow-up',eyebrow:'02 / WAITING ON OTHERS',subtitle:'Waiting · Reminders · pending responses',icon:'activity'},
-  upcoming:{heading:'Coming Up',eyebrow:"03 / WHAT'S NEXT",subtitle:'Due today · This week',icon:'week'},
+const META:Record<ClarityLaneId,{heading:string;hint:string;icon:IconName}>={
+  attention:{heading:'Needs Attention',hint:'Overdue or blocked',icon:'bell'},
+  follow:{heading:'Needs Follow-up',hint:'Waiting or reminder due',icon:'activity'},
+  upcoming:{heading:'Coming Up',hint:'Due today and this week',icon:'week'},
 };
 const SOURCE_NAMES:Record<CockpitGroupId,string>={
   overdue:'Overdue',followUp:'Needs follow-up',reminders:'Reminders due',
@@ -94,10 +94,12 @@ interface LaneProps {
   activeId:string|null;
   onSelect:(id:string)=>void;
   onOpen:(row:TaskRow)=>void;
+  /** One-click completion from the list (confirmation only when Sub-Tasks are still open). */
+  onComplete?:(row:TaskRow)=>void;
 }
 
 /** Keep source-specific loading, errors and retry actions visible. */
-export function ClarityLane({lane,items,allItems,queries,filtered,activeId,onSelect,onOpen}:LaneProps){
+export function ClarityLane({lane,items,allItems,queries,filtered,activeId,onSelect,onOpen,onComplete}:LaneProps){
   const meta=META[lane];
   const sourceErrors=SOURCES[lane].flatMap(group=>{
     const query=queries[group];
@@ -115,11 +117,10 @@ export function ClarityLane({lane,items,allItems,queries,filtered,activeId,onSel
     id={`clarity-${lane}`} data-clarity-lane={lane}
     aria-labelledby={`clarity-title-${lane}`}>
     <div className="clarity-lane-head">
-      <span className="clarity-lane-icon" aria-hidden="true"><Icon name={meta.icon} size={21}/></span>
+      <span className="clarity-lane-icon" aria-hidden="true"><Icon name={meta.icon} size={15}/></span>
       <div className="clarity-lane-heading">
-        <span className="clarity-lane-eyebrow">{meta.eyebrow}</span>
         <h2 id={`clarity-title-${lane}`}>{meta.heading}</h2>
-        <p className="clarity-lane-subtitle">{meta.subtitle}</p>
+        <span className="clarity-lane-subtitle">{meta.hint}</span>
       </div>
       <span className="clarity-lane-count" aria-label={`${items.length} visible items`}>
         {items.length}{truncated?' +':''} {items.length===1?'ITEM':'ITEMS'}
@@ -131,7 +132,6 @@ export function ClarityLane({lane,items,allItems,queries,filtered,activeId,onSel
       <button type="button" className="btn" onClick={()=>void query.refetch()}>{L.retry}</button>
     </div>)}
     {sourceLoading ? <p className="muted clarity-lane-loading" role="status">{L.loading}</p> : null}
-    {lane==='follow' ? <div className="clarity-notify"><NotifyStatus inline/></div> : null}
     {items.length?<ul className="clarity-task-list" aria-label={meta.heading}>
       {items.map(({group,row})=>{
         const id=`${group}:${row.id}`;
@@ -141,6 +141,9 @@ export function ClarityLane({lane,items,allItems,queries,filtered,activeId,onSel
           data-task-id={row.id} data-group={group} data-nav-id={id}
           data-active={id===activeId?'true':undefined} aria-current={id===activeId?'true':undefined}
           onClick={()=>onSelect(id)}>
+          {onComplete?<input type="checkbox" className="clarity-task-check" checked={false}
+            aria-label={'Complete '+row.title} title="Mark as Done"
+            onClick={event=>event.stopPropagation()} onChange={()=>onComplete(row)}/>:null}
           <div className="clarity-task-copy">
             <a className="clarity-task-title" href={withBase(nodePath(row.id))}
               onClick={event=>{if(shouldIntercept(event)){event.preventDefault();onOpen(row);}}}>{row.title}</a>
@@ -152,10 +155,8 @@ export function ClarityLane({lane,items,allItems,queries,filtered,activeId,onSel
             </div>:null}
           </div>
           <div className="clarity-task-right">
-            <StatusBadge status={row.status}/>
-            <span className="clarity-task-date" title={row.dueDate??'No due date'}>
-              {row.dueDate??(row.remindAt?row.remindAt.slice(0,10):'No due date')}
-            </span>
+            {row.status==='Blocked'||row.status==='Waiting'?<StatusBadge status={row.status}/>:null}
+            <QuickDueDate task={row}/>
             <a className="clarity-task-arrow" href={withBase(nodePath(row.id))}
               aria-label={`Open ${row.title}`} title="Open task"
               onClick={event=>{if(shouldIntercept(event)){event.preventDefault();onOpen(row);}}}>
@@ -165,7 +166,7 @@ export function ClarityLane({lane,items,allItems,queries,filtered,activeId,onSel
         </li>;
       })}
     </ul>:!sourceLoading && !sourceErrors.length?
-      <p className="clarity-lane-empty">{filtered&&allItems.length?'No matches for the current filters.':'Nothing to address in this area.'}</p>:null}
+      <p className="clarity-lane-empty">{filtered&&allItems.length?'No matches for the current filters.':'Nothing to address.'}</p>:null}
     {truncated?<p className="clarity-lane-more">
       This group is showing only the first {allItems.length} distinct items available from the overview feeds.
       <AppLink to="/?view=board"> Open all work in Board</AppLink>

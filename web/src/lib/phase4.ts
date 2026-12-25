@@ -106,8 +106,8 @@ export async function deleteFileAndLinks(id: string, title: string): Promise<{mi
   catch (error) { if (!(error instanceof ApiError && error.status===404)) throw error; }
   const missing = !detail || Boolean(detail.missing || detail.deleted);
   const prompt = missing
-    ? '找不到「'+title+'」的原文件。解除所有层级的文件关联并清理失效记录？不会删除其他文件。'
-    : '将「'+title+'」的原文件移入回收站，并解除所有层级的文件关联？文件可保留在回收站中，但不会自动恢复关联。';
+    ? 'The original file for "'+title+'" cannot be found. Unlink it from all levels and clean up the stale record? No other files will be deleted.'
+    : 'Move the original file for "'+title+'" to the trash and unlink it from all levels? The file stays in the trash, but links are not restored automatically.';
   if (!window.confirm(prompt)) return null;
   const result = await postFileHub<{missingOnly:boolean;removedMaterials:number;removedLinks:number}>({
     action:missing?'cleanup-missing':'delete-source',id,revision:detail?.revision??null,confirm:true,

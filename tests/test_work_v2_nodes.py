@@ -314,12 +314,12 @@ class ChildrenAndActivity(NodesBase):
         self.assertEqual((first["items"][0]["revision"], first["nextBefore"]), (125, 76))
         self.assertEqual(first["items"][0]["actor"], "tester")
         self.assertEqual(first["items"][0]["source"], "unit")
-        self.assertEqual(first["items"][0]["changeLabel"], "修改标题")
+        self.assertEqual(first["items"][0]["changeLabel"], "Renamed")
         second = nodes.activity_view("t2", before=first["nextBefore"], path=self.db)
         self.assertEqual((second["items"][0]["revision"], len(second["items"]), second["nextBefore"]), (75, 50, 26))
         last = nodes.activity_view("t2", before=second["nextBefore"], path=self.db)
         self.assertEqual((len(last["items"]), last["nextBefore"]), (25, None))
-        self.assertEqual(last["items"][-1]["changeLabel"], "创建")
+        self.assertEqual(last["items"][-1]["changeLabel"], "Created")
         self.assertEqual(last["items"][-1]["actor"], "manual")
         self.assertEqual(set(first["items"][0]), {"revision", "actor", "source", "occurredAt", "changeLabel", "agentWrite"})
 
@@ -333,16 +333,16 @@ class ChildrenAndActivity(NodesBase):
     def test_change_labels(self):
         label = nodes.change_label
         base = {"title": "a", "status": "Planned", "parent_id": None, "archived_at": None, "deleted_at": None, "data": {}}
-        self.assertEqual(label(None, base), "创建")
-        self.assertEqual(label(base, {**base, "status": "Done"}), "状态 Planned → Done")
-        self.assertEqual(label(base, {**base, "archived_at": "x"}), "归档")
-        self.assertEqual(label({**base, "deleted_at": "x"}, base), "恢复")
-        self.assertEqual(label(base, {**base, "parent_id": "p"}), "移动")
+        self.assertEqual(label(None, base), "Created")
+        self.assertEqual(label(base, {**base, "status": "Done"}), "Status Planned → Done")
+        self.assertEqual(label(base, {**base, "archived_at": "x"}), "Archived")
+        self.assertEqual(label({**base, "deleted_at": "x"}, base), "Restored")
+        self.assertEqual(label(base, {**base, "parent_id": "p"}), "Moved")
         self.assertEqual(label(base, {**base, "data": {"description": "d", "summaryBlock": {"text": "s", "html": ""}}}),
-                         "修改描述、更新摘要")
-        self.assertEqual(label(base, {**base, "data": {"x": 1}}), "更新内容")
-        self.assertEqual(label(base, {**base, "_change": {"type": "confirm"}}), "确认 Agent 写入")
-        self.assertEqual(label(base, base), "保存")
+                         "Edited description, Updated summary")
+        self.assertEqual(label(base, {**base, "data": {"x": 1}}), "Updated content")
+        self.assertEqual(label(base, {**base, "_change": {"type": "confirm"}}), "Confirmed Agent write")
+        self.assertEqual(label(base, base), "Saved")
 
 
 # --------------------------------------------------------------------------

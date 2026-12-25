@@ -241,3 +241,11 @@ select {
 .status-badge[data-status="Waiting"] { color: var(--st-waiting-fg); background: var(--st-waiting-bg); }
 .status-badge[data-status="Blocked"] { color: var(--st-blocked-fg); background: var(--st-blocked-bg); }
 .status-badge[data-status="Done"] { color: var(--st-done-fg); background: var(--st-done-bg); }
+
+/* Inline status select in task rows: replaces the old badge + select pair. */
+.status-select.status-select-tinted { font-weight: 600; border-color: transparent; }
+.status-select.status-select-tinted[data-status="Planned"] { color: var(--st-planned-fg); background-color: var(--st-planned-bg); }
+.status-select.status-select-tinted[data-status="In Progress"] { color: var(--st-progress-fg); background-color: var(--st-progress-bg); }
+.status-select.status-select-tinted[data-status="Waiting"] { color: var(--st-waiting-fg); background-color: var(--st-waiting-bg); }
+.status-select.status-select-tinted[data-status="Blocked"] { color: var(--st-blocked-fg); background-color: var(--st-blocked-bg); }
+.status-select.status-select-tinted[data-status="Done"] { color: var(--st-done-fg); background-color: var(--st-done-bg); }

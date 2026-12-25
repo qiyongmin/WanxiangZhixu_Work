@@ -20,6 +20,8 @@ import { activateNoteLink, checkImage, uploadNoteImage } from '../../lib/noteHtm
 import { ModalDialog } from '../ModalDialog';
 import { OpenNativeFile } from '../preview/OpenNativeFile';
 import { safeName } from '../../lib/fileHub';
+import { CALLOUT_LABEL, CALLOUT_TONES, QUIET_BLOCKS, calloutJson, insertToggle, pageHref, taskHref,
+  type CalloutTone } from './quietBlocks';
 import { BORDER_COLORS, BORDER_STYLES, BORDER_WIDTHS, BORDER_SIDES,
   borderCellAttributes, isBorderToken, makeBorderToken, setTableBorders,
   type BorderScope, type BorderPlacement, type BorderStyle, type BorderWidth,
@@ -37,7 +39,37 @@ interface Props {
   toolbarTarget: HTMLElement | null;
   onBusyChange?: (busy:boolean)=>void;
   eventMode?:boolean;
+  /** L1 project of the notebook: scope for @page and #task links. */
+  projectId?: string;
+  /** Older HTML page that the rich editor cannot represent without losing content. */
+  onLegacyLoss?: () => void;
+  /** Current content as HTML (used when an older page keeps its HTML format). */
+  onHtmlChange?: (html: string) => void;
 }
+/** Text, pictures, links and colors of an HTML fragment (same rules as the server's upgrade check). */
+export function htmlSignature(html: string) {
+  const t = document.createElement('template');
+  t.innerHTML = html;
+  return {
+    text: (t.content.textContent ?? '').replace(/\s+/g, ''),
+    images: Array.from(t.content.querySelectorAll('img')).map((i) => i.getAttribute('src') ?? ''),
+    links: Array.from(t.content.querySelectorAll('a[href]')).map((a) => a.getAttribute('href') ?? ''),
+    colors: Array.from(t.content.querySelectorAll('span[class^="note-color-"]')).map((x) => x.getAttribute('class') ?? ''),
+  };
+}
+export function upgradeLosesContent(source: string, target: string): boolean {
+  const a = htmlSignature(source), b = htmlSignature(target);
+  const subset = (x: string[], y: string[]) => x.every((v) => y.includes(v));
+  return !(b.text.includes(a.text) && subset(a.images, b.images) && subset(a.links, b.links) && subset(a.colors, b.colors));
+}
+type TriggerKind = 'slash' | 'page' | 'task';
+interface Trigger { kind: TriggerKind; query: string; from: number; to: number; x: number; y: number }
+interface MenuItem { key: string; label: string; hint?: string; icon: string; run: () => void }
+const TRIGGERS: { kind: TriggerKind; pattern: RegExp }[] = [
+  { kind: 'slash', pattern: /(?:^|\s)\/([\p{L}\p{N}-]{0,24})$/u },
+  { kind: 'page', pattern: /(?:^|\s)@([^\s@]{0,40})$/u },
+  { kind: 'task', pattern: /(?:^|\s)#([^\s#]{0,40})$/u },
+];
 type HeadingEntry = { id: string; level: number; title: string };
 type Attachment = { refId: string; fileId: string; name: string; kind: string; policy: string; pinnedRevision?: number };
 type HubFile = { id: string; name?: string; path?: string; revision: number; size?: number };
@@ -426,7 +458,8 @@ export const EXTENSIONS = [
   FileAttachment,
   Highlight.configure({ multicolor: false }),
   NoteColor,
-  Placeholder.configure({ placeholder: 'Write your Page…  Type / for insert actions.' }),
+  ...QUIET_BLOCKS,
+  Placeholder.configure({ placeholder: 'Write here…  / for blocks · @ to link a page · # to link a task' }),
 ];
 
 const fileUrl = (id: string, revision?: number) =>
@@ -647,6 +680,7 @@ export function safeStructuredPaste(raw: string): string {
 
 export function StructuredPageEditor({
   pageId, nodeId, nodeKind, initialHtml, initialJson, targetBlockId, onReady, onChange, toolbarTarget, onBusyChange, eventMode=false,
+  projectId, onLegacyLoss, onHtmlChange,
 }: Props) {
   const [error, setError] = useState('');
   const [editorReady,setEditorReady]=useState(false);
@@ -670,7 +704,16 @@ export function StructuredPageEditor({
   const [borderColor, setBorderColor] = useState<BorderColor>('default');
   const [borderOpen, setBorderOpen] = useState(false);
   const [tableMenu, setTableMenu] = useState<{x:number;y:number}|null>(null);
-  const [slashOpen, setSlashOpen] = useState(false);
+  const [trigger, setTrigger] = useState<Trigger | null>(null);
+  const [menuIndex, setMenuIndex] = useState(0);
+  const [mentionPages, setMentionPages] = useState<{ id: string; title: string; ownerId: string; sourcePath?: string[] }[]>([]);
+  const [mentionRoot, setMentionRoot] = useState<string | null>(null);
+  const [mentionTasks, setMentionTasks] = useState<{ id: string; title: string; status: string; path: { title: string }[] }[] | null>(null);
+  const [calloutTone, setCalloutTone] = useState<CalloutTone | null>(null);
+  const triggerRef = useRef<Trigger | null>(null);
+  const menuRef = useRef<{ items: MenuItem[]; index: number }>({ items: [], index: 0 });
+  const dismissedRef = useRef<number | null>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
   const [bubble, setBubble] = useState<{x:number;y:number}|null>(null);
   const [selectedImage, setSelectedImage] = useState(false);
   const [selectedImageWrap,setSelectedImageWrap] = useState<string|null>(null);
@@ -691,6 +734,9 @@ export function StructuredPageEditor({
   // Remember the Page cursor before the native file picker removes focus.
   const attachmentInsertPos = useRef<number | null>(null);
   const readyRef = useRef(onReady); readyRef.current = onReady;
+  const lossRef = useRef(onLegacyLoss); lossRef.current = onLegacyLoss;
+  const htmlRef = useRef(onHtmlChange); htmlRef.current = onHtmlChange;
+  const initializing = useRef(false);
   const changeRef = useRef(onChange); changeRef.current = onChange;
   const editorRef = useRef<Editor|null>(null);
   const rowDragRef = useRef<null|{cancel:()=>void}>(null);
@@ -713,6 +759,16 @@ export function StructuredPageEditor({
       'aria-label': 'Structured Page body',
       'data-v35-editor': 'true',
     },handleKeyDown: (view,event)=>{
+      const open=triggerRef.current;
+      if(open&&!event.isComposing){
+        const {items,index}=menuRef.current;
+        if(event.key==='Escape'){dismissedRef.current=open.from;triggerRef.current=null;setTrigger(null);return true;}
+        if(items.length&&(event.key==='ArrowDown'||event.key==='ArrowUp')){
+          const next=(index+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;
+          menuRef.current={items,index:next};setMenuIndex(next);return true;
+        }
+        if(items.length&&(event.key==='Enter'||event.key==='Tab')){items[index]?.run();return true;}
+      }
       if(event.isComposing||event.key!=='Tab'||event.ctrlKey||event.altKey||event.metaKey)return false;
       const node=view.state.selection.$from.parent;
       if(node.type.name!=='heading'||typeof node.attrs.blockId!=='string')return false;
@@ -723,17 +779,22 @@ export function StructuredPageEditor({
     }},
     onCreate: ({ editor: instance }) => {
       editorRef.current = instance;
-      ensureCanonicalIds(instance);
+      // Adding missing block/file ids on open is not a user edit: it must not mark the page dirty.
+      initializing.current = true;
+      try { ensureCanonicalIds(instance); } finally { initializing.current = false; }
       readyRef.current(instance.getJSON());
+      htmlRef.current?.(instance.getHTML());
+      // An older HTML page opens here directly; if this editor would drop content, hand it back.
+      if (!initialJson && initialHtml.trim() && upgradeLosesContent(initialHtml, instance.getHTML())) lossRef.current?.();
       setTableActive(instance.isActive('table'));
       setEditorReady(true);
     },
     onUpdate: ({ editor: instance }) => {
+      if(initializing.current)return;
       if(ensureCanonicalIds(instance))return;
-      const sel=instance.state.selection;
-      const before=sel.$from.parent.textContent.slice(0,sel.$from.parentOffset);
-      setSlashOpen(before.endsWith('/') && sel.empty);
+      detectTrigger(instance);
       setTableActive(instance.isActive('table'));
+      htmlRef.current?.(instance.getHTML());
       changeRef.current(instance.getJSON());
     },
     onTransaction: ({editor:instance})=>{
@@ -743,6 +804,8 @@ export function StructuredPageEditor({
       setSelectedImageWrap(image && ['left','right'].includes(sel.node.attrs.wrap) ? sel.node.attrs.wrap : null);
     },
     onSelectionUpdate: ({editor:instance})=>{
+      detectTrigger(instance);
+      setCalloutTone(instance.isActive('callout')?(instance.getAttributes('callout').tone as CalloutTone)??'info':null);
       setSelectedImage(instance.state.selection instanceof NodeSelection && instance.state.selection.node.type.name==='image');
       setTableActive(instance.isActive('table'));
       if(!instance.isActive('table'))setTableMenu(null);
@@ -871,7 +934,7 @@ export function StructuredPageEditor({
   const openAttachmentChooser = () => {
     if (!editor) {setError('Page editor is not ready.');return;}
     attachmentInsertPos.current = editor.state.selection.from;
-    setError('');setUploadStatus('');setMenuOpen(false);setSlashOpen(false);
+    setError('');setUploadStatus('');setMenuOpen(false);closeTrigger();
     fileInput.current?.click();
   };
 
@@ -1025,12 +1088,109 @@ export function StructuredPageEditor({
     }
     return activateNoteLink(target);
   };
-  const insertFromSlash=(run:()=>void)=>{
-    if(editor){const s=editor.state.selection;
-      if(s.empty&&s.from>0&&s.$from.parent.textContent.slice(0,s.$from.parentOffset).endsWith('/'))
-        editor.chain().focus().deleteRange({from:s.from-1,to:s.from}).run();}
-    setSlashOpen(false);run();
+  /** Text before the cursor decides whether the /, @ or # menu is open. */
+  function detectTrigger(instance:Editor){
+    const sel=instance.state.selection;
+    const parent=sel.$from.parent;
+    let found:Trigger|null=null;
+    if(sel.empty&&parent.isTextblock&&parent.type.name!=='codeBlock'){
+      const before=parent.textBetween(0,sel.$from.parentOffset,undefined,'\ufffc');
+      for(const {kind,pattern} of TRIGGERS){
+        if(kind==='task'&&parent.type.name==='heading')continue;
+        const match=pattern.exec(before);
+        if(match){
+          const query=match[1]??'';
+          const from=sel.from-query.length-1;
+          if(dismissedRef.current===from)break;
+          let x=0,y=0;
+          try{
+            const at=instance.view.coordsAtPos(from);
+            const box=canvasRef.current?.getBoundingClientRect();
+            if(box){x=Math.max(4,Math.min(at.left-box.left,box.width-290));y=at.bottom-box.top+4;}
+          }catch{/* position stays at the top-left */}
+          found={kind,query,from,to:sel.from,x,y};
+          break;
+        }
+      }
+    }
+    if(!found)dismissedRef.current=null;
+    const previous=triggerRef.current;
+    if(!found||!previous||previous.kind!==found.kind||previous.query!==found.query){
+      menuRef.current={items:menuRef.current.items,index:0};setMenuIndex(0);
+    }
+    triggerRef.current=found;
+    setTrigger(found);
+  }
+  function closeTrigger(){triggerRef.current=null;setTrigger(null);}
+  /** Remove the typed "/query" (or "@query", "#query") before running a command. */
+  const consumeTrigger=()=>{
+    const open=triggerRef.current;
+    if(open&&editor)editor.chain().focus().deleteRange({from:open.from,to:open.to}).run();
+    closeTrigger();
   };
+  const insertFromSlash=(run:()=>void)=>{consumeTrigger();run();};
+  const insertMention=(text:string,href:string)=>{
+    const open=triggerRef.current;
+    if(!editor||!open)return;
+    editor.chain().focus().deleteRange({from:open.from,to:open.to})
+      .insertContent([{type:'text',text,marks:[{type:'link',attrs:{href}}]},{type:'text',text:' '}]).run();
+    closeTrigger();
+  };
+  const startMention=(char:'@'|'#')=>{
+    const open=triggerRef.current;
+    if(!editor)return;
+    const chain=editor.chain().focus();
+    if(open)chain.deleteRange({from:open.from,to:open.to});
+    // A leading space keeps "#" from turning the line into a heading.
+    const at=editor.state.selection.$from;
+    chain.insertContent((at.parentOffset>0&&!open?' ':'')+char).run();
+  };
+  const slashCommands:(MenuItem&{keywords:string})[]=[
+    {key:'text',icon:'¶',label:'Text',keywords:'paragraph plain',run:()=>insertFromSlash(()=>editor?.chain().focus().setParagraph().run())},
+    {key:'h1',icon:'H1',label:'Heading 1',hint:'#',keywords:'title h1',run:()=>insertFromSlash(()=>editor?.chain().focus().setHeading({level:1}).run())},
+    {key:'h2',icon:'H2',label:'Heading 2',hint:'##',keywords:'subtitle h2',run:()=>insertFromSlash(()=>editor?.chain().focus().setHeading({level:2}).run())},
+    {key:'h3',icon:'H3',label:'Heading 3',hint:'###',keywords:'h3',run:()=>insertFromSlash(()=>editor?.chain().focus().setHeading({level:3}).run())},
+    {key:'bullet',icon:'•',label:'Bulleted list',hint:'-',keywords:'list ul',run:()=>insertFromSlash(()=>editor?.chain().focus().toggleBulletList().run())},
+    {key:'numbered',icon:'1.',label:'Numbered list',hint:'1.',keywords:'list ol ordered',run:()=>insertFromSlash(()=>editor?.chain().focus().toggleOrderedList().run())},
+    {key:'todo',icon:'☑',label:'To-do list',hint:'[ ]',keywords:'checklist task checkbox',run:()=>insertFromSlash(()=>editor?.chain().focus().toggleTaskList().run())},
+    {key:'quote',icon:'❝',label:'Quote',hint:'>',keywords:'blockquote',run:()=>insertFromSlash(()=>editor?.chain().focus().toggleBlockquote().run())},
+    {key:'callout',icon:'💡',label:'Callout',hint:'>!',keywords:'note tip warning info highlight box',run:()=>insertFromSlash(()=>{
+      if(!editor?.chain().focus().wrapIn('callout',{tone:'info'}).run())editor?.chain().focus().insertContent(calloutJson()).run();})},
+    {key:'toggle',icon:'▸',label:'Toggle',hint:'>>',keywords:'collapse details fold',run:()=>insertFromSlash(()=>{if(editor)insertToggle(editor);})},
+    {key:'code',icon:'</>',label:'Code',hint:'```',keywords:'code block snippet',run:()=>insertFromSlash(()=>editor?.chain().focus().toggleCodeBlock().run())},
+    {key:'divider',icon:'—',label:'Divider',hint:'---',keywords:'line hr separator',run:()=>insertFromSlash(()=>editor?.chain().focus().setHorizontalRule().run())},
+    {key:'table',icon:'▤',label:'Table',keywords:'grid',run:()=>insertFromSlash(()=>editor?.chain().focus().insertTable({rows:3,cols:3,withHeaderRow:true}).run())},
+    {key:'picture',icon:'▣',label:'Picture',keywords:'image photo',run:()=>insertFromSlash(()=>{replaceImageRef.current=null;imgInput.current?.click();})},
+    {key:'file',icon:'📎',label:'File',keywords:'attachment upload',run:()=>insertFromSlash(openAttachmentChooser)},
+    {key:'page',icon:'@',label:'Link to page',hint:'@',keywords:'mention page link',run:()=>startMention('@')},
+    {key:'task',icon:'#',label:'Link to task',hint:'#',keywords:'mention task link',run:()=>startMention('#')},
+    {key:'resource',icon:'↗',label:'Material resource',keywords:'material html resource',run:()=>insertFromSlash(()=>void openResourcePicker())},
+  ];
+  useEffect(()=>{
+    if(trigger?.kind!=='page')return;
+    let alive=true;
+    const timer=window.setTimeout(()=>{
+      get<{items:{id:string;title:string;ownerId:string;sourcePath?:string[]}[];scopeRootId?:string}>(
+        'notebook-v35-page-options',{id:nodeId,q:trigger.query})
+        .then(data=>{if(alive){setMentionPages(data.items.filter(item=>item.id!==pageId).slice(0,12));setMentionRoot(data.scopeRootId??null);}})
+        .catch(()=>{if(alive)setMentionPages([]);});
+    },120);
+    return ()=>{alive=false;window.clearTimeout(timer);};
+  },[trigger?.kind,trigger?.query,nodeId,pageId]);
+  useEffect(()=>{
+    if(trigger?.kind!=='task'||mentionTasks)return;
+    get<{items:{id:string;title:string;status:string;path:{title:string}[]}[]}>('tasks',{scope:'node',id:projectId??nodeId,direct:0})
+      .then(data=>setMentionTasks(data.items)).catch(()=>setMentionTasks([]));
+  },[trigger?.kind,mentionTasks,projectId,nodeId]);
+  const menuItems:MenuItem[]=!trigger?[]:trigger.kind==='slash'
+    ?slashCommands.filter(c=>{const q=trigger.query.toLowerCase();return !q||c.label.toLowerCase().includes(q)||c.keywords.includes(q);})
+    :trigger.kind==='page'
+      ?mentionPages.map(p=>({key:p.id,icon:'📄',label:p.title,hint:(p.sourcePath??[]).slice(-1)[0],
+          run:()=>insertMention(p.title,pageHref(mentionRoot??projectId??p.ownerId,p.id))}))
+      :(mentionTasks??[]).filter(t=>!trigger.query||t.title.toLowerCase().includes(trigger.query.toLowerCase())).slice(0,12)
+          .map(t=>({key:t.id,icon:t.status==='Done'?'☑':'☐',label:t.title,hint:t.path.slice(-1)[0]?.title,
+            run:()=>insertMention(t.title,taskHref(t.id))}));
+  menuRef.current={items:menuItems,index:Math.min(menuRef.current.index,Math.max(0,menuItems.length-1))};
   const tableCommands: { label:string; short:string; run:()=>boolean; dangerous?:boolean }[] = [
     {label:'Insert row above',short:'↑ Row',run:()=>editor?.chain().focus().addRowBefore().run() || false},
     {label:'Insert row below',short:'↓ Row',run:()=>editor?.chain().focus().addRowAfter().run() || false},
@@ -1218,6 +1378,14 @@ export function StructuredPageEditor({
       <option value="note-color-blue">Blue</option><option value="note-color-green">Green</option>
       <option value="note-color-red">Red</option><option value="note-color-amber">Amber</option>
       <option value="note-color-purple">Purple</option></select>
+    <button type="button" aria-label="Callout" title="Callout (>! )" onMouseDown={e=>e.preventDefault()}
+      onClick={()=>{if(!editor?.chain().focus().wrapIn('callout',{tone:'info'}).run())editor?.chain().focus().insertContent(calloutJson()).run();}}>💡</button>
+    <button type="button" aria-label="Toggle block" title="Toggle (>> )" onMouseDown={e=>e.preventDefault()}
+      onClick={()=>{if(editor)insertToggle(editor);}}>▸</button>
+    <button type="button" aria-label="Link to page" title="Link to page (@)" onMouseDown={e=>e.preventDefault()}
+      onClick={()=>startMention('@')}>@</button>
+    <button type="button" aria-label="Link to task" title="Link to task (#)" onMouseDown={e=>e.preventDefault()}
+      onClick={()=>startMention('#')}>#</button>
     <button type="button" aria-label="Outline panel" aria-expanded={outlineOpen}
       onClick={()=>setOutlineOpen(v=>!v)}>☷ Outline</button>
     <button type="button" aria-label="Attachments" aria-expanded={attachmentOpen}
@@ -1315,13 +1483,12 @@ export function StructuredPageEditor({
     {tableActive?<div className="kbw-v35-table-tools" role="toolbar" aria-label="Table editing tools">
       <span className="kbw-v35-table-tools-label">Table</span>{tableControls()}
     </div>:null}
-    {slashOpen?<div className="kbw-v35-slash" role="group" aria-label="Slash insert menu">
-      <span>Insert using /</span>
-      <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>insertFromSlash(()=>editor?.chain().focus().toggleTaskList().run())}>☑ Checklist</button>
-      <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>insertFromSlash(()=>editor?.chain().focus().insertTable({rows:3,cols:3,withHeaderRow:true}).run())}>▤ Table</button>
-      <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>insertFromSlash(()=>{replaceImageRef.current=null;imgInput.current?.click();})}>▣ Picture</button>
-      <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>insertFromSlash(openAttachmentChooser)}>▦ File</button>
-      <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>insertFromSlash(()=>void attachPageOptions())}>↗ Link Page</button>
+    {calloutTone?<div className="kbw-v35-table-tools kbw-callout-tools" role="toolbar" aria-label="Callout style">
+      <span className="kbw-v35-table-tools-label">Callout</span>
+      {CALLOUT_TONES.map(tone=><button key={tone} type="button" data-tone={tone} aria-pressed={calloutTone===tone}
+        onMouseDown={e=>e.preventDefault()} onClick={()=>{editor?.chain().focus().updateAttributes('callout',{tone}).run();setCalloutTone(tone);}}>
+        {CALLOUT_LABEL[tone]}</button>)}
+      <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>{editor?.chain().focus().lift('callout').run();setCalloutTone(null);}}>Remove callout</button>
     </div>:null}
     {selectedImage?<div className="kbw-v35-image-controls" role="group" aria-label="Selected image actions">
       <button type="button" onClick={()=>{
@@ -1348,7 +1515,7 @@ export function StructuredPageEditor({
         if(caption!==null)editor?.chain().focus().updateAttributes('image',{caption}).run();
       }}>Caption</button>
     </div>:null}
-    <div className="kbw-v35-canvas-wrap"
+    <div className="kbw-v35-canvas-wrap" ref={canvasRef}
       onClickCapture={event=>{if(!event.altKey&&activateInline(event.target)){event.preventDefault();event.stopPropagation();}}}
       onKeyDownCapture={event=>{if((event.key==='Enter'||event.key===' ')&&event.target instanceof Element&&event.target.closest('[data-kbw-attachment],a[href]')&&activateInline(event.target)){event.preventDefault();event.stopPropagation();}}}
       onPointerMove={handleRowBorderHover}
@@ -1365,7 +1532,27 @@ export function StructuredPageEditor({
       setTableMenu({x:Math.max(4,Math.min(event.clientX-area.left,area.width-260)),
         y:Math.max(4,event.clientY-area.top)});
     }} onKeyDown={event=>{if(event.key==='Escape')setTableMenu(null);}}>
+      {outline.length>=2?<nav className="kbw-toc" aria-label="On this page">
+        <strong>On this page</strong>
+        {outline.map(entry=><button key={entry.id} type="button" style={{paddingInlineStart:6+(Math.min(entry.level,4)-1)*10}}
+          onMouseDown={e=>e.preventDefault()} onClick={()=>{
+            setCollapsed(curr=>curr.filter(id=>id!==entry.id));
+            editor?.view.dom.querySelector('[data-block-id="'+entry.id+'"]')?.scrollIntoView({block:'start',behavior:'smooth'});
+          }}>{entry.title}</button>)}
+      </nav>:null}
       <EditorContent editor={editor} />
+      {trigger&&(trigger.kind==='slash'||menuItems.length||trigger.kind==='task'&&!mentionTasks)?<div className="kbw-inline-menu" role="listbox"
+        aria-label={trigger.kind==='slash'?'Insert block':trigger.kind==='page'?'Link a page':'Link a task'}
+        style={{left:trigger.x,top:trigger.y}} onMouseDown={e=>e.preventDefault()}>
+        <div className="kbw-inline-menu-head">{trigger.kind==='slash'?'Blocks':trigger.kind==='page'?'Link to page':'Link to task'}
+          {trigger.query?<span> · “{trigger.query}”</span>:null}</div>
+        {menuItems.map((item,index)=><button key={item.key} type="button" role="option" aria-selected={index===menuIndex}
+          className={index===menuIndex?'is-active':''} onMouseEnter={()=>{menuRef.current={items:menuItems,index};setMenuIndex(index);}}
+          onClick={item.run}><span className="kbw-inline-menu-icon" aria-hidden="true">{item.icon}</span>
+          <span className="kbw-inline-menu-label">{item.label}</span>{item.hint?<small>{item.hint}</small>:null}</button>)}
+        {!menuItems.length?<p className="kbw-inline-menu-empty">{trigger.kind==='task'&&!mentionTasks?'Loading tasks…':
+          trigger.kind==='slash'?'No matching block':'Nothing found'}</p>:null}
+      </div>:null}
       {tableMenu?<div className="kbw-v35-table-context" role="menu" aria-label="Table context menu"
         style={{left:tableMenu.x,top:tableMenu.y}}>
         <div className="kbw-v35-table-context-head"><strong>Table</strong>

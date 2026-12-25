@@ -126,6 +126,15 @@ def _page(con,page_id,active=True):
 def _section(con,owner,section_id):
     row=con.execute('SELECT * FROM work_note_sections WHERE owner_id=? AND id=? AND archived_at IS NULL',
                     (owner,section_id)).fetchone()
+    if not row:
+        import work_notebook_v37 as v37
+        if v37.ready(con):
+            # Project Notebook: ordinary Sections are shared from the L1 root.
+            try:root=_node(con,owner)[1]
+            except nodes.NodeError:root=None
+            if root and root!=owner:
+                row=con.execute("SELECT * FROM work_note_sections WHERE owner_id=? AND id=? AND archived_at IS NULL "
+                                "AND (role IS NULL OR role!='journal')",(root,section_id)).fetchone()
     if not row:_err('Section not found for this notebook','notebook_section_not_found',404)
     return row
 
@@ -161,6 +170,15 @@ def _section_create(con,owner,title,role=None,migrating=False):
     return _dto(con.execute('SELECT * FROM work_note_sections WHERE id=?',(section_id,)).fetchone())
 
 def _find_or_create(con,owner,role,title):
+    if role=='general':
+        import work_notebook_v37 as v37
+        import work_notebook_v38 as v38
+        if v38.ready(con):
+            # V3.8: pages from an L2/L3 context go to that L2's automatic Section.
+            return v38.default_section(con,owner)
+        if v37.ready(con):
+            # Project Notebook: new ordinary Pages from any level land in the shared L1 General.
+            return v37.general_section(con,_node(con,owner)[1])
     row=con.execute('SELECT * FROM work_note_sections WHERE owner_id=? AND role=? AND archived_at IS NULL',
                     (owner,role)).fetchone()
     return _dto(row) if row else _section_create(con,owner,title,role)
@@ -325,6 +343,11 @@ def section_action(body,path=None):
     with nodes._writer(path) as con:
         _require(con);owner=body.get('id');_node(con,owner)
         action=body.get('action')
+        import work_notebook_v37 as v37
+        if v37.ready(con):
+            root=_node(con,owner)[1]
+            if action=='notebook-section-create':owner=root  # one shared Section set per L1 project
+            elif owner!=root:_err('Manage shared Sections from the L1 project Notebook','notebook_v37_manage_at_l1',409)
         if action=='notebook-section-create':
             return {'section':_section_create(con,owner,body.get('title'))}
         sec=None if action=='notebook-section-reorder' else _section(con,owner,body.get('sectionId'))
@@ -371,10 +394,20 @@ def page_action(body,path=None):
         if action=='notebook-page-create':
             owner=body.get('id');_node(con,owner)
             section=body.get('sectionId')
+            import work_notebook_v38 as v38
+            if v38.ready(con) and section:
+                section=v38.resolve(con,section)
+                bound=v38.bound_node(con,section)
+                # Writing in an L2 Section from the L1 view: the Page belongs to that L2.
+                if bound and _node(con,owner)[1]==owner:owner=bound
             if not section:section=_find_or_create(con,owner,'general','General')['id']
             import work_notebook_v36 as v36
             if v36.ready(con) and _section(con,owner,section)['role']=='journal': _err('Use New Event in Journal','notebook_v36_required',409)
             pg=_make_page(con,owner,section,body.get('title') or 'Untitled Page',body.get('html') or '')
+            import work_notebook_v39 as v39
+            if v39.ready(con):
+                v39.refresh_refs(con,pg['id'],pg['html'])
+                if body.get('parentPageId'):v39.set_parent(con,pg['id'],body.get('parentPageId'),'create')
             import work_notebook_v34 as v34
             if v34.ready(con):
                 v34.ensure_page_date(con,pg['id'],body.get('timelineDate'))
@@ -383,6 +416,8 @@ def page_action(body,path=None):
         if action=='notebook-page-reorder':
             owner=body.get('id');_node(con,owner)
             section=_section(con,owner,body.get('sectionId'))
+            if section['owner_id']!=owner:
+                _err('Reorder shared Pages from the L1 project Notebook','notebook_v37_manage_at_l1',409)
             rows=con.execute('SELECT id FROM work_note_pages WHERE section_id=? AND archived_at IS NULL ORDER BY position,id',(section['id'],)).fetchall()
             before=[r['id'] for r in rows]
             ids=body.get('ids');expected=body.get('expectedIds')
@@ -425,7 +460,10 @@ def page_action(body,path=None):
             import work_notebook_v35 as v35
             v35.legacy_write_allowed(con,page['id'],content)
         elif action=='notebook-page-move':
-            section=body.get('sectionId');target=_section(con,page['owner_id'],section)
+            section=body.get('sectionId')
+            import work_notebook_v38 as v38
+            if v38.ready(con):section=v38.resolve(con,section)
+            target=_section(con,page['owner_id'],section)
             if v36.ready(con) and target['role']=='journal': _err('Journal contains Events, not Pages','notebook_v36_required',409)
         elif action=='notebook-page-archive':
             archived=_stamp()
@@ -438,6 +476,8 @@ def page_action(body,path=None):
         con.execute('UPDATE work_note_pages SET title=?,html=?,section_id=?,archived_at=?,revision=?,updated_at=? WHERE id=?',
                     (title,content,section,archived,rev,now,page['id']))
         con.execute('INSERT INTO work_note_page_revisions VALUES(?,?,?,?,?,?,?)',(page['id'],rev,title,content,'user',action,now))
+        import work_notebook_v39 as v39
+        v39.after_page_change(con,page,action,content,section)
         if action=='notebook-page-move':
             import work_notebook_v34 as v34
             v34.ensure_page_date(con,page['id'])

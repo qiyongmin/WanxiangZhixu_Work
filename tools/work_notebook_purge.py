@@ -178,6 +178,8 @@ def _purge_page(con, page_id):
     # Delete the active legacy source too, otherwise the older Note can still
     # appear in Work Node data after its canonical Notebook Page is gone.
     _purge_legacy_source(con, page_id)
+    import work_notebook_v39 as v39
+    v39.forget_page(con, page_id)
     for table in PAGE_OWNED_TABLES:
         con.execute(f"DELETE FROM {table} WHERE page_id=?", (page_id,))
     if v34.ready(con):

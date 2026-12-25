@@ -335,7 +335,7 @@ describe('MaterialsTab · compact read-only library', () => {
     const c=render(<MaterialsTab node={node}/>);
     await flush();
     const row=c.querySelector('[data-material-id="mat-1"]')!;
-    expect(row.querySelector('time.material-compact-created')?.textContent).toContain('添加 2026-11-11');
+    expect(row.querySelector('time.material-compact-created')?.textContent).toContain('Added 2026-11-11');
     expect(c.querySelectorAll('time.material-compact-created')).toHaveLength(2);
   });
 
@@ -395,7 +395,7 @@ describe('MaterialsTab · compact read-only library', () => {
     click(c.querySelector('button[aria-label="Remove: 设计.md"]')!);
     expect(c.querySelector('[data-material-id="mat-1"]')).toBeTruthy();
     expect(stub.posts).toHaveLength(0);
-    click(byText(c, 'button', '确认解除关联'));
+    click(byText(c, 'button', 'Remove link'));
     await flush();
     expect(stub.posts).toHaveLength(1);
     expect(stub.posts[0]).toMatchObject({action:'material-remove',id:'n1',materialId:'mat-1'});
@@ -410,7 +410,7 @@ describe('MaterialsTab · compact read-only library', () => {
     const c = render(<MaterialsTab node={node}/>);
     await flush();
     click(c.querySelector('button[aria-label="Remove: 设计.md"]')!);
-    click(byText(c, 'button', '确认解除关联'));
+    click(byText(c, 'button', 'Remove link'));
     await flush();
     expect(c.querySelector('[data-material-id="mat-1"]')).toBeTruthy();
     expect(c.querySelector('.error-text')?.textContent).toContain('changed elsewhere');

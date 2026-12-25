@@ -87,7 +87,6 @@
 }
 .materials-v3-row-actions .material-icon-btn{border-radius:var(--radius)}
 .materials-v3-row-actions .material-icon-btn.material-native-open{width:auto;height:auto;min-width:110px;padding:5px 9px}
-.materials-v3-row-actions .materials-v3-unlink:hover,.materials-v3-row-actions .materials-v3-unlink:focus-visible{color:var(--st-blocked-fg);background:var(--st-blocked-bg);border-color:var(--st-blocked-fg)}
 
 .materials-v3-more{position:relative}
 .materials-v3-more summary{list-style:none}
@@ -142,3 +141,5 @@
 }
 @media(max-width:1100px){.materials-v3-resizer{display:none}.materials-v3-workspace.has-preview{grid-template-columns:minmax(0,1fr)}.materials-v3-panel{position:relative;max-height:none}.materials-v3-panel-body .preview-frame{min-height:420px}}
 @media(max-width:650px){.materials-explorer-v3{min-width:0;max-width:100%;overflow-x:clip}.materials-explorer-v3 .material-lineage{min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal}.materials-v3-title,.materials-v3-toolbar,.materials-v3-add,.materials-v3-workspace,.materials-v3-list-area,.materials-v3-group{min-width:0;max-width:100%}.materials-v3-toolbar>label:not(.materials-v3-search){min-width:0;flex:1 1 100%}.materials-v3-toolbar>label:not(.materials-v3-search) select{min-width:0;max-width:100%}.materials-v3-add .btn{flex:1 1 100%;min-width:0}.materials-v3-row{flex-wrap:wrap}.materials-v3-file-info{flex:1 1 120px;min-width:0}.materials-v3-row-actions{flex:1 1 100%;justify-content:flex-end}.materials-v3-title{align-items:start}.materials-v3-add{width:100%}.materials-v3-add .btn{min-height:42px}.materials-v3-toolbar{gap:6px}.materials-v3-toolbar>label:not(.materials-v3-search){flex:1 1 42%}.materials-v3-toolbar select{max-width:none;flex:1}.materials-v3-row{gap:5px}.materials-v3-file-meta{font-size:var(--fs-compact)}.materials-v3-row-actions .material-icon-btn{width:40px;height:40px}.materials-v3-row-actions .file-open-location{flex:none}.materials-v3-workspace.has-preview .materials-v3-panel{position:fixed;inset:0;z-index:1001;max-height:100dvh;border:0;border-radius:0}.materials-v3-panel-body{padding:8px}.materials-v3-panel-body .preview-frame{min-height:calc(100dvh - 190px)}.materials-v3-summary .muted{display:none}.materials-v3-picker{min-width:0}.settings-about-details>div{grid-template-columns:120px minmax(0,1fr)}}
+
+.materials-v3-group-head .material-group-parent{margin-inline-start:6px;font-size:var(--fs-compact)}

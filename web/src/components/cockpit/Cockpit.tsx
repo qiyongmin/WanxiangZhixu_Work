@@ -1,4 +1,6 @@
-import { TodayFocus } from './TodayFocus';
+import { CockpitInbox } from './CockpitInbox';
+import { useConfirmDone } from '../tasks/useTaskMover';
+import { offerUndoDone, updateNode } from '../../lib/taskWrite';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, get } from '../../lib/api';
 import { localNow, localToday } from '../../lib/dates';
@@ -20,14 +22,8 @@ import { ReminderActions } from '../ReminderActions';
 import { StatusBadge } from '../StatusBadge';
 import { pathText } from '../tasks/TaskRowItem';
 
-const GROUP_TITLES: Record<CockpitGroupId, string> = {
-  overdue: L2.groupOverdue,
-  today: L2.groupToday,
-  week: L2.groupWeek,
-  reminders: L2.groupReminders,
-  followUp: L2.groupFollowUp,
-  recent: L2.groupRecent,
-};
+
+const FILTER_THRESHOLD = 8;
 
 export const cockpitKey = (group: CockpitGroupId): string => `cockpit:${group}`;
 
@@ -147,34 +143,6 @@ export function RecentTimeline({ query, gone, activeId, onOpen, onSelect }: Omit
   </details>;
 }
 
-const KPI_GROUPS: readonly CockpitGroupId[] = ['overdue', 'today', 'week', 'followUp'];
-
-/** KPI 条：取自各分组已有的 total，不额外请求；加载完成前显示「—」。 */
-function KpiStrip({ queries }: { queries: Record<CockpitGroupId, QueryResult<CockpitGroupData>> }) {
-  const icons: Record<string,IconName>={overdue:'bell',today:'activity',week:'week',followUp:'subtasks'};
-  const targets: Record<string,string>={overdue:'attention',today:'upcoming',week:'upcoming',followUp:'follow'};
-  const hints: Record<string,string>={overdue:'Act now',today:'Due today',week:'Upcoming tasks',followUp:'Blocked and waiting'};
-  return (
-    <div className="kpi-strip" role="group" aria-label={L2.kpiStripLabel}>
-      {KPI_GROUPS.map((group) => {
-        const data = queries[group].data;
-        return (
-          <button type="button" key={group} className="kpi-cell clarity-kpi" data-kpi={group}
-            aria-label={`${GROUP_TITLES[group]}: ${data?.ok?data.total:'unavailable'}. Go to ${targets[group]}`}
-            onClick={()=>document.getElementById(`clarity-${targets[group]}`)?.scrollIntoView({behavior:'smooth',block:'start'})}>
-            <span className="clarity-kpi-head">
-              <span className="kpi-label">{GROUP_TITLES[group]}</span>
-              <span className="clarity-kpi-icon"><Icon name={icons[group]??'overview'} size={17}/></span>
-            </span>
-            <span className="kpi-value">{data?.ok ? data.total : '—'}</span>
-            <span className="clarity-kpi-hint">{hints[group]}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 /** Overview: six independent groups (each with its own useQuery, so one failing group does not affect the others). */
 export function CockpitOverview() {
   const overdue = useGroup('overdue');
@@ -228,13 +196,25 @@ export function CockpitOverview() {
 
   const nav = useListNav(navIds, (navId) => void open(navId.slice(navId.indexOf(':') + 1)));
   const onOpen = useCallback((row: TaskRow) => void open(row.id), [open]);
+  const totalItems = CLARITY_LANES.reduce((sum, lane) => sum + clarity[lane].length, 0);
+  const { confirm, dialog } = useConfirmDone();
+  /** One click when nothing is open underneath; the toast offers Undo. */
+  const complete = useCallback(async (row: TaskRow) => {
+    if (row.openChildCount > 0 && !(await confirm(row.openChildCount))) return;
+    try {
+      await updateNode(row.id, row.revision, { status: 'Done' });
+      offerUndoDone(row.id, row.title, row.status);
+    } catch (error) {
+      showNotice(`Could not complete ${row.title}: ${describeError(error)}`);
+    }
+  }, [confirm]);
 
   return (
     <div className="cockpit-overview cockpit-clarity" data-design="clarity-layers">
-      <TodayFocus />
-      <details className="focus-planning"><summary>Planning overview</summary>
-      <KpiStrip queries={queries} />
-      <div className="clarity-filterbar" role="group" aria-label="Filter Cockpit work">
+      <CockpitInbox />
+      {/* One expanded list: Needs Attention → Needs Follow-up → Coming Up (today first).
+          Filters appear only when the list is long enough to need them. */}
+      {totalItems > FILTER_THRESHOLD || scope !== 'all' || search.trim() ? <div className="clarity-filterbar" role="group" aria-label="Filter Cockpit work">
         
         <div className="clarity-filter-scopes" role="group" aria-label="Workstream filter">
           <button type="button" className={scope==='all'?'clarity-filter is-active':'clarity-filter'}
@@ -255,19 +235,19 @@ export function CockpitOverview() {
             value={search} onChange={event=>setSearch(event.target.value)}
             placeholder="Search current cards…" />
         </label>
-      </div>
+      </div> : null}
       <div className="cockpit-command-grid clarity-lane-stack">
         {CLARITY_LANES.map(lane=><ClarityLane key={lane} lane={lane}
           items={filtered[lane]} allItems={clarity[lane]}
           queries={queries} filtered={scope!=='all'||Boolean(search.trim())}
-          activeId={nav.activeId} onSelect={nav.setActiveId} onOpen={onOpen}/>)}
+          activeId={nav.activeId} onSelect={nav.setActiveId} onOpen={onOpen} onComplete={complete}/>)}
       </div>
       <div className="clarity-agent-feed"><UnconfirmedFeed/></div>
       <div className="cockpit-recent-lane clarity-recent" aria-label="Recently updated work">
         <RecentTimeline query={queries.recent} gone={gone}
           activeId={nav.activeId} onOpen={onOpen} onSelect={nav.setActiveId}/>
       </div>
-      </details>
+      {dialog}
     </div>
   );
 }
