@@ -36,10 +36,12 @@ export function ItemNotesBox({ nodeId, rootId, limit = 5, compact = false, hideA
       {hideAdd ? null : <button type="button" className="btn item-box-add" onClick={() => openCapture(nodeId)}><Icon name="plus" size={14}/> Note</button>}
       <button type="button" className="item-box-open is-notes" onClick={() => navigate(notes + '?source=' + encodeURIComponent(nodeId))}>
         <Icon name="note" size={15}/><span>Open in notebook</span><Icon name="chevron-right" size={15}/></button>
+      <button type="button" className="item-box-open is-journal" onClick={() => navigate(nodePath(rootId, 'journal') + '?source=' + encodeURIComponent(nodeId))}>
+        <Icon name="history" size={15}/><span>Open in journal</span><Icon name="chevron-right" size={15}/></button>
     </header>
     <ul>
       {(events.data?.items ?? []).map((event) => <li key={event.eventId}>
-        <button type="button" onClick={() => navigate(notes + '?view=timeline&event=' + encodeURIComponent(event.eventId))}>
+        <button type="button" onClick={() => navigate(nodePath(rootId, 'journal') + '?event=' + encodeURIComponent(event.eventId))}>
           <Icon name="history" size={13}/> <span className="item-box-title">{event.title}</span>
           {event.sourcePath.at(-1)?.id !== nodeId ? levelTag(event.sourcePath.length, event.sourcePath.at(-1)?.title) : null}
           <time>{event.date}</time>

@@ -60,6 +60,7 @@ import './styles/agent-journal-v2.css';
 import './styles/workbench-finish.css';
 import './styles/page-layout-v39.css';
 import './styles/notebook-v310-quiet.css';
+import './styles/journal-tab-v311.css';
 
 initTheme();
 initVisualStyle();

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { JSONContent } from '@tiptap/react';
-import { get, post } from '../../lib/api';
+import { ApiError, get, post } from '../../lib/api';
 import { describeError } from '../../lib/errors';
 import { invalidate, setData, useQuery } from '../../lib/queryCache';
 import { navigate, nodePath } from '../../lib/router';
@@ -8,7 +8,7 @@ import { hasUnsavedDraft, notifyDraftChange, registerEditor } from '../../lib/dr
 import { activateNoteLink, cleanNoteHtml } from '../../lib/noteHtml';
 import { permanentlyDeleteNotebookItem } from '../../lib/notebookPurge';
 import type { NodeDTO, TreeView } from '../../lib/types';
-import { Icon } from '../icons';
+import { Icon, type IconName } from '../icons';
 import { UnconfirmedControls } from '../agent/UnconfirmedMark';
 import { NoteEditor, type Draft } from './NoteEditor';
 import './journal-v36.css';
@@ -25,7 +25,50 @@ type PickerItem={id:string;title:string;path:PathItem[]};
 type Branch={id:string;title:string;children:Map<string,Branch>;items:PickerItem[]};
 
 const today=()=>{const now=new Date();return new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10);};
-const eventUrl=(node:string,event?:string)=>nodePath(node,'notes')+'?view=timeline'+(event?'&event='+encodeURIComponent(event):'');
+/** Journal is its own tab (V3.11): /n/<L1>/journal[?event=…]. Old /notes?view=timeline links are redirected by Notes. */
+export const journalUrl=(node:string,query:Record<string,string|null|undefined>={})=>{
+  const q=new URLSearchParams();for(const [k,v] of Object.entries(query))if(v)q.set(k,v);
+  return nodePath(node,'journal')+(q.toString()?'?'+q.toString():'');
+};
+const eventUrl=(node:string,event?:string,extra:Record<string,string|null|undefined>={})=>journalUrl(node,{event,...extra});
+const KIND_ICON:Record<string,IconName>={journal:'note',meeting:'week',decision:'check-circle',milestone:'star',other:'clock'};
+const WEEKDAY=new Intl.DateTimeFormat(undefined,{weekday:'short',timeZone:'UTC'});
+const weekday=(day:string)=>{const d=new Date(day.slice(0,10)+'T00:00:00Z');return Number.isNaN(d.getTime())?'':WEEKDAY.format(d);};
+/** Monday (ISO week start) of a YYYY-MM-DD day, as YYYY-MM-DD. */
+export function weekStart(day:string):string{
+  const d=new Date(day.slice(0,10)+'T00:00:00Z');if(Number.isNaN(d.getTime()))return day.slice(0,10);
+  d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return d.toISOString().slice(0,10);
+}
+const SHORT=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',timeZone:'UTC'});
+const MONTH=new Intl.DateTimeFormat(undefined,{month:'long',year:'numeric',timeZone:'UTC'});
+/** Group heading for a day: "December 2026", or "This week" / "Last week" / "Dec 14 – 20". */
+export function groupLabel(day:string,group:'month'|'week',todayDay:string):string{
+  if(group==='month')return MONTH.format(new Date(day.slice(0,7)+'-01T00:00:00Z'));
+  const start=weekStart(day),now=weekStart(todayDay);
+  const diff=Math.round((Date.parse(now+'T00:00:00Z')-Date.parse(start+'T00:00:00Z'))/604800000);
+  if(diff===0)return 'This week';if(diff===1)return 'Last week';if(diff===-1)return 'Next week';
+  const end=new Date(start+'T00:00:00Z');end.setUTCDate(end.getUTCDate()+6);
+  return SHORT.format(new Date(start+'T00:00:00Z'))+' – '+SHORT.format(end)+(start.slice(0,4)!==todayDay.slice(0,4)?', '+start.slice(0,4):'');
+}
+const groupKey=(day:string,group:'month'|'week')=>group==='month'?day.slice(0,7):weekStart(day);
+const GROUP_KEY='kbw:v1:journal-group';
+
+/** Level choices as the item tree of one L1 (depth-first, indented), so the place is easy to pick. */
+export function levelOptions(tree:TreeView|undefined,rootId:string|undefined,maxDepth=3):{id:string;label:string;depth:number}[]{
+  if(!tree||!rootId)return [];
+  const kids=new Map<string,TreeView['nodes']>();
+  for(const n of tree.nodes){if(n.parentId){const list=kids.get(n.parentId)??[];list.push(n);kids.set(n.parentId,list);}}
+  const out:{id:string;label:string;depth:number}[]=[];const seen=new Set<string>();
+  const walk=(id:string,top:boolean,prefix:string,last:boolean)=>{
+    const n=tree.nodes.find(x=>x.id===id);if(!n||seen.has(id)||n.depth>maxDepth)return;seen.add(id);
+    out.push({id,depth:n.depth,label:(top?'':prefix+(last?'└─ ':'├─ '))+'L'+n.depth+' · '+n.title});
+    const children=(kids.get(id)??[]).filter(c=>c.depth<=maxDepth);
+    const next=top?'':prefix+(last?'\u00a0\u00a0\u00a0\u00a0':'│\u00a0\u00a0 ');
+    children.forEach((c,i)=>walk(c.id,false,next,i===children.length-1));
+  };
+  walk(rootId,true,'',true);
+  return out;
+}
 const safe=(html:string)=>{const result=cleanNoteHtml(html);return result.ok?result.html:'';};
 const refresh=()=>{invalidate('notebook-v36-');invalidate('notebook-timeline:');invalidate('notebook-pages:');invalidate('notebook-sections:');invalidate('notebook-v35-search:');};
 
@@ -52,8 +95,7 @@ export async function startEventDraft(nodeId:string,reference?:string,under?:str
   if(hasUnsavedDraft())throw new Error('Save or discard your current edits before creating an Event.');
   const {page}=await post<{page:BodyPage}>('notebook-v36-draft-create',{id:nodeId});
   setData('notebook-v36-draft:'+nodeId+':'+page.id,page);
-  navigate(eventUrl(nodeId)+'&draft='+encodeURIComponent(page.id)+(reference?'&reference='+encodeURIComponent(reference):'')+
-    (under?'&source='+encodeURIComponent(under):''));
+  navigate(journalUrl(nodeId,{draft:page.id,reference,source:under}));
 }
 
 function treeBranches(items:PickerItem[]){
@@ -133,7 +175,11 @@ function EventComposer({node,initialEvent,page,reference,presetTag,tree,onSaved,
   const [levelTag,setLevelTag]=useState(initialEvent?.owner_id??presetTag??page.owner_id);
   const [refs,setRefs]=useState<string[]>(initialEvent?.pageIds??(reference?[reference]:[]));
   const [tasks,setTasks]=useState<string[]>(initialEvent?.taskIds??[]);
-  const [structured,setStructured]=useState(Boolean(page.documentJson)||!page.html.trim());
+  // Older HTML bodies open in the rich editor too; saving falls back to HTML if the server refuses the upgrade.
+  const [structured,setStructured]=useState(true);
+  const [legacyKept,setLegacyKept]=useState(false);
+  const htmlDraft=useRef(page.html);
+  const bridge=useRef(false);
   const [html,setHtml]=useState(page.html);
   const json=useRef<JSONContent|null>(page.documentJson??null);
   const [toolbar,setToolbar]=useState<HTMLDivElement|null>(null);
@@ -163,16 +209,25 @@ function EventComposer({node,initialEvent,page,reference,presetTag,tree,onSaved,
     const derivedTitle=value.title.trim()||firstLineOf(value.structured?json.current:value.html)||'Note · '+value.day;
     if(value.structured&&!json.current){setError('Rich editor is not ready.');return false;}
     const clean=value.structured?null:cleanNoteHtml(value.html);
+    const htmlOf=()=>{const r=cleanNoteHtml(htmlDraft.current);if(!r.ok)throw new Error('Unsupported HTML; original content retained.');return r.html;};
     if(clean&&!clean.ok){setError('Unsupported HTML; original content retained.');return false;}
     const data={eventId:old?.id,pageId:page.id,baseRevision:old?.revision,bodyBaseRevision:bodyRevision.current,
       title:derivedTitle,kind:value.kind,eventDate:value.day,eventTime:old?.event_time??null,timezone:old?.timezone??null,
       referencePageIds:value.refs,relatedTaskIds:value.tasks,
       ...(value.levelTag&&value.levelTag!==(old?.owner_id??page.owner_id)?{ownerId:value.levelTag}:{}),
-      ...(value.structured?{json:json.current}:{html:clean?.ok?clean.html:value.html})};
+      ...(value.structured&&!bridge.current?{json:json.current}:value.structured?{html:htmlOf()}:{html:clean?.ok?clean.html:value.html})};
     const work=(async()=>{
       setSaving(true);setError('');
       try{
-        const res=await post<{event:Event}>('notebook-v36-event-save',data,{timeoutMs:20000});
+        let res:{event:Event};
+        try{res=await post<{event:Event}>('notebook-v36-event-save',data,{timeoutMs:20000});}
+        catch(err){
+          const code=err instanceof ApiError?err.code:'';
+          if(!('json' in data)||page.documentJson||!['notebook_v35_conversion_loss','notebook_v35_file_scope','notebook_v35_image_type'].includes(code))throw err;
+          bridge.current=true;
+          const {json:_drop,...rest}=data as typeof data&{json?:unknown};void _drop;
+          res=await post<{event:Event}>('notebook-v36-event-save',{...rest,html:htmlOf()},{timeoutMs:20000});
+        }
         current.current=res.event;setEvent(res.event);bodyRevision.current=res.event.body.revision;
         const unchanged=stamp===editVersion.current;
         if(unchanged)clear();
@@ -253,8 +308,7 @@ function EventComposer({node,initialEvent,page,reference,presetTag,tree,onSaved,
           <label>Event Date<input type="date" value={day} required onChange={e=>{setDay(e.target.value);changed();}}/></label>
           <label>Type<select aria-label="Type" value={kind} onChange={e=>{setKind(e.target.value);changed();}}>{types.map(t=><option key={t} value={t}>{t}</option>)}</select></label>
           <label>Level<select aria-label="Level tag" value={levelTag} onChange={e=>{setLevelTag(e.target.value);changed();}}>
-            {(tree?.nodes??[]).filter(n=>n.depth<=3&&nodeChain(tree,n.id)[0]?.id===nodeChain(tree,page.owner_id)[0]?.id).map(n=>
-              <option key={n.id} value={n.id}>{'L'+n.depth+' · '+nodeChain(tree,n.id).slice(1).map(x=>x.title).join(' › ')||n.title}</option>)}
+            {levelOptions(tree,nodeChain(tree,page.owner_id)[0]?.id).map(o=><option key={o.id} value={o.id}>{o.label}</option>)}
           </select></label>
           <p className="muted kbw-journal-source" title="Event source">{(event?.sourcePath??nodeChain(tree,page.owner_id)).map(n=>n.title).join(' / ')}</p>
         </div>
@@ -262,14 +316,15 @@ function EventComposer({node,initialEvent,page,reference,presetTag,tree,onSaved,
       {event?.legacySummary?<details open={!page.html.trim()} className="kbw-journal-legacy"><summary>Original Event Summary · preserved from V3.4</summary><div className="summary-html" dangerouslySetInnerHTML={{__html:safe(event.legacySummary)}}/></details>:null}
       <div className="event-formatting">
       <div ref={setToolbar} className="notebook-shared-toolbar" aria-label="Event formatting controls"/>
-      {!structured?<button className="kbw-v35-upgrade" type="button" onClick={()=>{setStructured(true);changed();}}>Use V3.5 Rich Editor · lossless conversion required</button>:null}
-      {structured&&!page.documentJson&&page.html.trim()?<button className="btn" type="button" onClick={()=>{setStructured(false);json.current=null;changed();}}>Return to original HTML editor</button>:null}
+      {legacyKept?<p className="kbw-v35-upgrade" role="status">This older entry uses formatting the rich editor cannot keep, so it stays in the classic editor.</p>:null}
       </div>
       <div className="kbw-journal-editor-body" aria-busy={saving}>
         {structured?<Suspense fallback={<p>Preparing rich editor…</p>}><RichEditor pageId={page.id} nodeId={page.owner_id}
           nodeKind={owner?.kind??node.kind} initialHtml={html} initialJson={page.documentJson} toolbarTarget={toolbar} eventMode
           targetBlockId={new URLSearchParams(window.location.search).get('block')}
-          onReady={doc=>{json.current=doc;}} onChange={doc=>{json.current=doc;changed();}} onBusyChange={setUploading}/></Suspense>:
+          onReady={doc=>{json.current=doc;}} onChange={doc=>{json.current=doc;changed();}} onBusyChange={setUploading}
+          onHtmlChange={value=>{htmlDraft.current=value;}}
+          onLegacyLoss={()=>{if(!dirtyRef.current){setLegacyKept(true);setStructured(false);json.current=null;}}}/></Suspense>:
           <NoteEditor nodeId={page.owner_id} ordinal={1} draft={{id:page.id,title,html,expanded:true,sync:1} satisfies Draft} canvasMode toolbarTarget={toolbar}
             titleProblem={null} unconfirmedWriteId={null} legacy={false}
             onTitle={(_,t)=>{setTitle(t);changed();}} onHtml={(_,value)=>{setHtml(value);changed();}} onToggle={()=>{}} onDelete={()=>{}}/>}
@@ -299,6 +354,9 @@ export function JournalWorkspace({node,params}:{node:NodeDTO;params:URLSearchPar
   // Vertical view by default: L1/L2 see every Event below them, each tagged with its level.
   const [scope,setScope]=useState<'current'|'workstreams'|'descendants'>(node.depth<=2?'descendants':'current');
   const [tag,setTag]=useState('');
+  const [group,setGroupState]=useState<'month'|'week'>(()=>{try{return localStorage.getItem(GROUP_KEY)==='"week"'?'week':'month';}catch{return 'month';}});
+  const setGroup=(value:'month'|'week')=>{setGroupState(value);try{localStorage.setItem(GROUP_KEY,JSON.stringify(value));}catch{/* blocked */}};
+  const stream=useRef<HTMLOListElement>(null);
   const effectiveSource=scope==='current'?node.id:source;
   const scopeOptions: {value:typeof scope; label:string; title:string}[]=[];
   if(node.depth<=2)scopeOptions.push({value:'descendants',label:'All levels',title:'Every Event at this level and below, tagged with its level'});
@@ -320,12 +378,12 @@ export function JournalWorkspace({node,params}:{node:NodeDTO;params:URLSearchPar
   const draft=useQuery<BodyPage>('notebook-v36-draft:'+node.id+':'+draftId,s=>get('notebook-v36-draft',{id:node.id,page:draftId},{signal:s}),{enabled:Boolean(draftId)});
   const event=detail.data?.id?detail.data:undefined;
   useEffect(()=>{
-    if(!draftId&&!eventId&&event?.id)navigate(eventUrl(node.id,event.id)+(params.get('block')?'&block='+encodeURIComponent(params.get('block')!):''),{replace:true});
+    if(!draftId&&!eventId&&event?.id)navigate(eventUrl(node.id,event.id,{block:params.get('block'),source:under}),{replace:true});
   },[draftId,eventId,event?.id,node.id]);
   const begin=async()=>{setError('');setCreating(true);try{await startEventDraft(node.id,undefined,under);}catch(err){setError(describeError(err));}finally{setCreating(false);}};
   const saved=(value:Event,_first:boolean,clean:boolean)=>{
     setData('notebook-v36-event:'+node.id+':'+value.id,value);
-    if(draftId&&clean)navigate(eventUrl(node.id,value.id),{replace:true});
+    if(draftId&&clean)navigate(eventUrl(node.id,value.id,{source:under}),{replace:true});
     refresh();
   };
   const body=draftId?draft.data:event?.body;
@@ -339,13 +397,23 @@ export function JournalWorkspace({node,params}:{node:NodeDTO;params:URLSearchPar
     s=>get('notebook-v36-events',{id:node.id,scope,source:effectiveSource,archived:'1',limit:1,offset:0},{signal:s}),{enabled:emptyActive});
   const underNode=under?tree.data?.nodes.find(n=>n.id===under):undefined;
   const underChip=under?<button type="button" className="btn quiet-chip kbw-journal-under" onClick={()=>{
-    const next=new URLSearchParams(params);next.delete('source');navigate(nodePath(node.id,'notes')+(next.toString()?'?'+next.toString():''));
+    const next=new URLSearchParams(params);next.delete('source');next.delete('view');navigate(nodePath(node.id,'journal')+(next.toString()?'?'+next.toString():''));
   }}>{'Showing '+(underNode?'L'+underNode.depth+' · '+underNode.title:'one item')+' ×'}</button>:null;
   const scopeControl=scopeOptions.length>1?<div className="kbw-journal-scope" role="group" aria-label="Timeline scope">
     {scopeOptions.map(option=><button key={option.value} type="button" title={option.title} aria-pressed={scope===option.value} onClick={()=>{setScope(option.value);setSource('');setOffset(0);}}>{option.label}</button>)}
   </div>:null;
   const newEvent=<button className="btn btn-primary kbw-journal-new" type="button" disabled={creating} onClick={()=>void begin()}><Icon name="plus" size={16}/> New Event</button>;
   const empty=emptyActive&&archivedCount.status==='success'&&archivedCount.data?.total===0;
+  const todayDay=today();
+  // Same colour per workstream as the L1 board rows (tree order, 6 tones).
+  const rootId=nodeChain(tree.data,node.id)[0]?.id??node.id;
+  const tones=new Map((tree.data?.nodes??[]).filter(n=>n.parentId===rootId&&(n.kind==='workstream'||n.kind==='campaign')).map((n,i)=>[n.id,i%6] as const));
+  const anchorId=result.data?.items.find(item=>item.date.slice(0,10)<=todayDay)?.eventId;
+  const hasFuture=Boolean(result.data?.items.some(item=>item.date.slice(0,10)>todayDay));
+  const goToday=()=>{
+    const row=anchorId?stream.current?.querySelector<HTMLElement>('[data-event-id="'+CSS.escape(anchorId)+'"]'):null;
+    (row??stream.current)?.scrollIntoView({block:'start',behavior:'smooth'});
+  };
   if(empty)return <div className="kbw-journal-empty">
     <div className="kbw-journal-empty-toolbar">{newEvent}{scopeControl}</div>
     {error?<p role="alert" className="notebook-error">{error}</p>:null}
@@ -354,24 +422,35 @@ export function JournalWorkspace({node,params}:{node:NodeDTO;params:URLSearchPar
   return <div ref={layout} className={'kbw-journal-layout'+(body?' has-event':'')+(linkedView?' has-linked':'')+(eventId||draftId||pageId||noteId?' has-selection':'')} style={sideWidth?{'--kbw-journal-side':sideWidth+'px'} as CSSProperties:undefined}>
     <aside className="kbw-journal-sidebar" aria-label="Journal Timeline">
       {newEvent}
-      <div className="kbw-journal-sidebar-head"><strong>Journal Timeline</strong><span className="muted">{result.data?.total??0} Events · newest first</span></div>
+      <div className="kbw-journal-sidebar-head"><strong>Journal Timeline</strong><span className="muted">{result.data?.total??0} Events · newest first</span>
+        <span className="kbw-journal-group" role="group" aria-label="Group by">
+          <button type="button" aria-pressed={group==='month'} onClick={()=>setGroup('month')}>Month</button>
+          <button type="button" aria-pressed={group==='week'} onClick={()=>setGroup('week')}>Week</button>
+        </span>
+        <button type="button" className="btn kbw-journal-today" onClick={goToday} title="Scroll to today"><Icon name="clock" size={14}/> Today</button></div>
       {underChip}
       {scopeControl}
       <input aria-label="Search Events" type="search" placeholder="Search Events…" value={q} onChange={e=>{setQ(e.target.value);setOffset(0);}}/>
       <details className="kbw-journal-filters"><summary>Filters</summary>
         <label>Type<select value={kind} onChange={e=>{setKind(e.target.value);setOffset(0);}}><option value="">All types</option>{types.map(t=><option key={t}>{t}</option>)}</select></label>
-        {scope!=='current'?<label>Source<select value={source} onChange={e=>{setSource(e.target.value);setOffset(0);}}><option value="">All in scope</option>{scopeNodes.map(n=><option value={n.id} key={n.id}>{nodeChain(tree.data,n.id).slice(node.depth-1).map(p=>p.title).join(' → ')}</option>)}</select></label>:null}
+        {scope!=='current'?<label>Source<select value={source} onChange={e=>{setSource(e.target.value);setOffset(0);}}><option value="">All in scope</option>{levelOptions(tree.data,node.id,3).filter(o=>scopeNodes.some(n=>n.id===o.id)).map(o=><option value={o.id} key={o.id}>{o.label.replace(/^L\d+ · /,'')}</option>)}</select></label>:null}
         <label>Tag<select aria-label="Event tag" value={tag} onChange={e=>{setTag(e.target.value);setOffset(0);}}><option value="">All tags</option><option value="tasks">tasks · Status changes</option></select></label>
         <label>From<input type="date" value={from} onChange={e=>{setFrom(e.target.value);setOffset(0);}}/></label>
         <label>To<input type="date" value={to} onChange={e=>{setTo(e.target.value);setOffset(0);}}/></label>
         <label><input type="checkbox" checked={archived} onChange={e=>{setArchived(e.target.checked);setOffset(0);}}/> Archived Events</label>
       </details>
       {result.status==='error'?<p role="alert">Unable to load Timeline.</p>:null}
-      <ol className="kbw-journal-stream" aria-label="Events in chronological order, newest first">
-      {result.data?.items.map((item,i)=><li key={item.eventId} className="kbw-journal-row" data-event-id={item.eventId}>
-        {i===0||result.data!.items[i-1]?.date.slice(0,7)!==item.date.slice(0,7)?<p className="kbw-journal-month">{new Intl.DateTimeFormat(undefined,{month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(item.date.slice(0,7)+"-01T00:00:00Z"))}</p>:null}
-        <button className={eventId===item.eventId?'is-active':''} aria-current={eventId===item.eventId?"true":undefined} type="button" onClick={()=>navigate(eventUrl(node.id,item.eventId))}>
+      <ol ref={stream} className="kbw-journal-stream" aria-label="Events in chronological order, newest first">
+      {result.data?.items.map((item,i)=><li key={item.eventId} className={'kbw-journal-row'+(item.eventId===anchorId&&hasFuture?' is-today-anchor':'')} data-event-id={item.eventId} data-kind={item.tags?.includes('tasks')?'tasks':item.kind}
+        data-ws-tone={item.sourcePath[1]&&tones.has(item.sourcePath[1].id)?tones.get(item.sourcePath[1].id):undefined}>
+        {i===0||groupKey(result.data!.items[i-1]!.date,group)!==groupKey(item.date,group)?<p className="kbw-journal-month">{groupLabel(item.date,group,todayDay)}</p>:null}
+        {item.eventId===anchorId&&hasFuture?<p className="kbw-journal-now" aria-label="Today">Today · {SHORT.format(new Date(todayDay+'T00:00:00Z'))}</p>:null}
+        <button className={eventId===item.eventId?'is-active':''} aria-current={eventId===item.eventId?"true":undefined} type="button" onClick={()=>navigate(eventUrl(node.id,item.eventId,{source:under}))}>
+          <span className="kbw-tl-date" aria-hidden="true"><b>{Number(item.date.slice(8,10))||''}</b><small>{weekday(item.date)}</small></span>
+          <span className="kbw-tl-dot" aria-hidden="true"><Icon name={item.tags?.includes('tasks')?'tasks':KIND_ICON[item.kind]??'clock'} size={13}/></span>
+          <span className="kbw-tl-card">
           <span className="kbw-journal-event-meta"><time dateTime={item.date}>{item.date}{item.eventTime?" · "+item.eventTime+(item.statusChange&&item.timezone==='UTC'?" UTC":""):""}</time><span className="kbw-journal-kind" data-kind={item.kind}>{item.kind}</span>{item.tags?.includes('tasks')?<span className="kbw-journal-task-tag">tasks</span>:null}</span><strong>{item.title}</strong>{item.statusChange?<span className="kbw-journal-status-flow"><span data-status={item.statusChange.old_status}>{item.statusChange.old_status}</span><span aria-hidden="true">→</span><span data-status={item.statusChange.new_status}>{item.statusChange.new_status}</span></span>:null}{scope!=='current'?<span className="kbw-journal-origin" aria-label={'Event source: '+item.sourcePath.map(p=>p.title).join(' / ')}><span className="kbw-journal-origin-level">L{item.sourcePath.length}</span>{(item.sourcePath.at(-1)?.id===node.id?[]:item.sourcePath.slice(node.depth===1?1:node.depth-1)).map((p,j)=><span className="kbw-journal-origin-part" key={p.id}>{j>0?<span aria-hidden="true">→</span>:null}<span className="kbw-journal-origin-tag">{p.title}</span></span>)}</span>:null}
+          </span>
         </button>
       </li>)}
       </ol>
@@ -384,10 +463,10 @@ export function JournalWorkspace({node,params}:{node:NodeDTO;params:URLSearchPar
       onPointerUp={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}}
       onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();setSideWidth(clamp((sideWidth??(layout.current?.clientWidth??900)*.36)+(e.key==='ArrowLeft'?-20:20)));}}}/>
     <main className="kbw-journal-canvas" aria-label="Event detail">
-      {body?<button className="btn kbw-journal-back" type="button" onClick={()=>navigate(eventUrl(node.id))}>← Timeline</button>:null}
+      {body?<button className="btn kbw-journal-back" type="button" onClick={()=>navigate(journalUrl(node.id,{source:under}))}>← Timeline</button>:null}
       {error?<p role="alert" className="notebook-error">{error}</p>:null}
       {linkedView&&!body?<div className="kbw-journal-composer"><h3>Linked Pages</h3>{linked.data?.linkedPages.map(p=><button type="button" className="btn" key={p.id} onClick={()=>navigate(nodePath(p.owner_id,'notes')+'?page='+encodeURIComponent(p.id))}>{p.title}</button>)}{linked.data?.linkedPages.length===0?<p className="muted">No linked Pages.</p>:null}</div>:body?<EventComposer key={body.id+':'+editorEpoch} node={node} initialEvent={draftId?undefined:event} page={body} reference={params.get('reference')??undefined} presetTag={under}
-        tree={tree.data} onSaved={saved} onRestored={value=>{setData('notebook-v36-event:'+node.id+':'+value.id,value);setEditorEpoch(v=>v+1);refresh();}} onClose={()=>navigate(eventUrl(node.id))}/>:<div className="notebook-page-empty">
+        tree={tree.data} onSaved={saved} onRestored={value=>{setData('notebook-v36-event:'+node.id+':'+value.id,value);setEditorEpoch(v=>v+1);refresh();}} onClose={()=>navigate(journalUrl(node.id,{source:under}))}/>:<div className="notebook-page-empty">
         {detail.status==='error'||draft.status==='error'?'Unable to load this Event or draft.':
           eventId||draftId||pageId||noteId?'Loading Event…':'Select an Event on the timeline.'}
       </div>}

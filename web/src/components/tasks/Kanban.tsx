@@ -2,7 +2,7 @@ import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, useDraggable, useDroppable,
   useSensor, useSensors, type Announcements, type DragEndEvent, type DragStartEvent,
 } from '@dnd-kit/core';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { describeError } from '../../lib/errors';
 import { pushOverlay } from '../../lib/keyboard';
 import { L, L2 } from '../../lib/labels';
@@ -13,6 +13,7 @@ import { archiveNode } from '../../lib/taskWrite';
 import { OPEN_STATUSES, STATUSES, type Status, type TaskRow } from '../../lib/types';
 import { useAnnounce } from '../announce';
 import { AppLink } from '../AppLink';
+import { TaskOpenContext } from './taskOpen';
 import { Icon } from '../icons';
 import { ModalDialog } from '../ModalDialog';
 import { StatusBadge } from '../StatusBadge';
@@ -51,12 +52,14 @@ export interface CardProps {
 /** Structured card: title, date and context, then a distinct action footer.
  * Never display Notes presence/count on cards; the detail editor owns Notes. */
 export function CardFace({ task, today, inlineDue=false }: { task: TaskRow; today: string; inlineDue?:boolean }) {
+  const openTask = useContext(TaskOpenContext);
   const overdue = isOverdue(task.dueDate, task.status, today);
   const subTotal = task.subtaskTotal ?? 0;
   const subDone = task.subtaskDone ?? 0;
   return (
     <>
-      <AppLink to={nodePath(task.id)} className="task-title" draggable={false} title={task.title}>
+      <AppLink to={nodePath(task.id)} className="task-title" draggable={false} title={task.title}
+        onClick={openTask ? (event) => { event.preventDefault(); openTask(task); } : undefined}>
         {task.title}
       </AppLink>
       <div className="kanban-card-facts">
@@ -82,6 +85,7 @@ export function CardFace({ task, today, inlineDue=false }: { task: TaskRow; toda
 }
 
 export const Card = memo(function Card({ task, today, onMove, onArchive, onComplete, inlineDue }: CardProps) {
+  const openTask = useContext(TaskOpenContext);
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({ id: task.id });
   const [menuOpen, setMenuOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -117,10 +121,13 @@ export const Card = memo(function Card({ task, today, onMove, onArchive, onCompl
           aria-label={`${L2.dragHandle}: ${task.title}`} {...attributes} {...listeners}>
           <Icon name="grip" size={14} />
         </button>
+        {openTask ? <button type="button" className="btn btn-icon card-open" aria-label={'Open details: ' + task.title}
+          title="Open details" onClick={() => openTask(task)}><Icon name="panel-right" size={14}/></button> : null}
         
 
       </div>
-      <details className="board-task-details"><summary><span>{task.title}</span></summary>
+      <details className="board-task-details"><summary><span onClick={openTask ? (event) => { event.preventDefault(); openTask(task); } : undefined}
+        title={openTask ? 'Open details' : undefined}>{task.title}</span></summary>
       <CardFace task={task} today={today} inlineDue={inlineDue}/>
       <div className="card-actions" role="group" aria-label={`${L2.cardActions}: ${task.title}`}>
         <button type="button" className="btn card-complete-action" aria-label={`Mark as Done: ${task.title}`} onClick={() => onComplete(task)}>Mark done</button>

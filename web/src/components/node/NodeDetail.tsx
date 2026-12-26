@@ -13,6 +13,7 @@ import { OverviewTab } from './OverviewTab';
 import { TasksTab } from '../tasks/TasksTab';
 import { MaterialsWorkspaceV4 as MaterialsTab } from '../materials/MaterialsWorkspaceV4';
 import { NotesTab } from '../notes/NotesTab';
+import { JournalTab } from '../notes/JournalTab';
 import { ActivityTab } from './ActivityTab';
 import { FocusWorkspace, isFocusKind, isTerminalL3 } from './FocusWorkspace';
 import { InitiativeExplorer, isExplorerKind } from './InitiativeExplorer';
@@ -79,6 +80,8 @@ function TabContent({ node, tab }: { node: NodeDTO; tab: TabId }) {
       return <TasksTab node={node} />;
     case 'notes':
       return <NotesTab node={node} />;
+    case 'journal':
+      return <JournalTab node={node} />;
     case 'materials':
       return <MaterialsTab node={node} />;
     case 'activity':
@@ -125,7 +128,11 @@ export function focusEntryTarget(node:NodeDTO,tab:TabId,path:string):string|null
     const root=node.path[0]?.id;
     for(const old of ['focus','child','scope'])params.delete(old);
     if(root&&(params.has('page')||params.has('event')||params.has('note'))){
-      return nodePath(root,'notes')+'?'+params.toString();
+      return nodePath(root,tab==='journal'||params.has('event')?'journal':'notes')+'?'+params.toString();
+    }
+    if(root&&tab==='journal'){
+      params.set('source',node.id);
+      return nodePath(root,'journal')+'?'+params.toString();
     }
     if(root&&(tab==='materials'||params.has('preview'))){
       const preview=params.get('preview');
@@ -137,9 +144,9 @@ export function focusEntryTarget(node:NodeDTO,tab:TabId,path:string):string|null
   if (terminal) return null;
   // V3.8: L2 has no Notes/Materials tabs; they open the L1 project views filtered to this item.
   const root=node.path[0]?.id;
-  if(root&&node.depth>=2&&tab==='notes'){
+  if(root&&node.depth>=2&&(tab==='notes'||tab==='journal')){
     params.set('source',node.id);
-    return nodePath(root,'notes')+'?'+params.toString();
+    return nodePath(root,tab)+'?'+params.toString();
   }
   if(root&&node.depth>=2&&tab==='materials'){
     const preview=params.get('preview');

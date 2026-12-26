@@ -89,8 +89,8 @@ export function Backlinks({ nodeId, pageId, itemId, compact = false }: { nodeId:
     { enabled: Boolean(pageId || itemId) });
   const items = query.data?.items ?? [];
   if (!items.length) return null;
-  const open = (item: Backlink) => navigate(nodePath(nodeId, 'notes') + (item.eventId
-    ? '?view=timeline&event=' + encodeURIComponent(item.eventId) : '?page=' + encodeURIComponent(item.id)));
+  const open = (item: Backlink) => navigate(item.eventId
+    ? nodePath(nodeId, 'journal') + '?event=' + encodeURIComponent(item.eventId) : nodePath(nodeId, 'notes') + '?page=' + encodeURIComponent(item.id));
   return <section className={compact ? 'nq-backlinks is-compact' : 'nq-backlinks'} aria-label="Linked from">
     <h3>{compact ? 'Mentioned in' : 'Linked from'} <span className="muted">{items.length}</span></h3>
     <ul>{items.map((item) => <li key={item.id}><button type="button" onClick={() => open(item)}>

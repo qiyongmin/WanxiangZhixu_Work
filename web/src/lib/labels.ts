@@ -177,6 +177,7 @@ export const L = {
 export const TAB_LABELS: Record<TabId, string> = {
   overview: 'Overview',
   tasks: 'Tasks',
+  journal: 'Journal',
   notes: 'Notes',
   materials: 'Materials',
   activity: 'Activity',

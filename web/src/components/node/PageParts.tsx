@@ -1,7 +1,7 @@
 // V3.9 page building blocks shared by the L1 Briefing and the L2 Outline pages.
-import { useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ApiError, get, post } from '../../lib/api';
-import { captureNote, captureTask, rootOf, taskParentFor } from '../../lib/capture';
+import { captureNote, captureTask, commandSuggestions, extractHashTarget, hashCandidates, hashToken, parseCapture, rootOf, splitCapture, taskParentFor } from '../../lib/capture';
 import { isOverdue, localToday } from '../../lib/dates';
 import { describeError } from '../../lib/errors';
 import { MAX_UPLOAD_BYTES, uploadMaterialFile } from '../../lib/fileHub';
@@ -11,40 +11,105 @@ import { showNotice } from '../../lib/notice';
 import { invalidate, useQuery } from '../../lib/queryCache';
 import { navigate, nodePath } from '../../lib/router';
 import { offerUndoDone, updateNode } from '../../lib/taskWrite';
-import type { MaterialsView, NodeDTO, NodeResult, TaskRow, TreeView } from '../../lib/types';
+import type { MaterialsView, NodeDTO, NodeResult, TaskRow, TreeNode, TreeView } from '../../lib/types';
 import { Icon } from '../icons';
 import { useConfirmDone } from '../tasks/useTaskMover';
 
+const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const paragraphs = (text: string) => text.split('\n').map((line) => '<p>' + (escapeHtml(line) || '<br>') + '</p>').join('');
+const STREAM_PARENTS = new Set(['initiative', 'knowledge_collection', 'topic']);
+/** "CC-AXIS › ITSAC Assessment" for an item (its ancestors only). */
+function pathLabel(view: TreeView | undefined, id: string): string {
+  const byId = new Map((view?.nodes ?? []).map((n) => [n.id, n] as const));
+  const parts: string[] = [];
+  let n = byId.get(byId.get(id)?.parentId ?? '');
+  while (n && parts.length < 4) { parts.unshift(n.title); n = n.parentId ? byId.get(n.parentId) : undefined; }
+  return parts.join(' › ');
+}
+interface SectionRow { id: string; role?: string | null; autoFor?: string | null; title: string }
+
 /**
- * One box on every L1/L2 page. Enter saves a note to the target; "/t …" adds a task;
- * dropping (or attaching) a file links it to the target. Shift+Enter adds a line.
+ * One box on every L1/L2 page. Plain text + Enter is a Journal note; "/t" a task, "/w" a workstream,
+ * "/e" "/m" "/d" "/ms" Journal events, "/p" a Notes page. "@fri" sets a date, "!high" a task priority.
+ * Dropping (or attaching) a file links it to the target. Shift+Enter adds a line.
  */
-export function PageComposer({ targetId, targetLabel, placeholder }: { targetId: string; targetLabel: string; placeholder?: string }) {
+export function PageComposer({ targetId, targetLabel, placeholder, anyProject = false, onSaved, leading }: {
+  targetId: string; targetLabel: string; placeholder?: string;
+  /** "#name" may pick an item in any project (Cockpit); otherwise only inside this item's project. */
+  anyProject?: boolean; onSaved?: (targetId: string) => void; leading?: ReactNode;
+}) {
   const tree = useQuery<TreeView>('tree', (signal) => get<TreeView>('tree', {}, { signal }));
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [pick, setPick] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
-  const root = rootOf(tree.data, targetId);
+  const textArea = useRef<HTMLTextAreaElement>(null);
+  const homeRoot = rootOf(tree.data, targetId);
+  const today = localToday();
+  const raw = parseCapture(text, today);
+  // "#ITSAC" sends this capture to another item of the project (or of any project on the Cockpit).
+  const hash = raw.kind === 'workstream' ? null : extractHashTarget(raw.text, tree.data, anyProject ? null : homeRoot);
+  const parsed = hash ? { ...raw, text: hash.text } : raw;
+  const target = hash?.node ?? tree.data?.nodes.find((n) => n.id === targetId);
+  const tId = target?.id ?? targetId;
+  const tLabel = hash ? hash.node.title : targetLabel;
+  const root = rootOf(tree.data, tId);
+  const rootNode = tree.data?.nodes.find((n) => n.id === root);
+  const taskParent = target ? taskParentFor(target, tree.data) : undefined;
+  const streamKind = rootNode?.kind === 'topic' ? 'campaign' : 'workstream';
+  const streamLabel = streamKind === 'campaign' ? 'Campaign' : 'Workstream';
+  const suggestions = commandSuggestions(text);
+  const hashTyped = /(?:^|\s)#([^\s#]*)$/.exec(text);
+  const hashList = !suggestions.length && hashTyped ? hashCandidates(tree.data, anyProject ? null : homeRoot, hashTyped[1]!) : [];
+  const menuOpen = focused && (suggestions.length > 0 || hashList.length > 0);
+  const menuSize = suggestions.length || hashList.length;
+  const preview = !text.trim() ? '' : parsed.kind === 'task' ? `Task in ${taskParent?.title ?? tLabel}${parsed.date ? ' · due ' + shortDay(parsed.date) : ''}${parsed.priority ? ' · ' + parsed.priority : ''}`
+    : parsed.kind === 'workstream' ? `New ${streamLabel.toLowerCase()} in ${rootNode?.title ?? 'this project'}`
+    : parsed.kind === 'event' ? `${parsed.command?.label ?? 'Event'} in the Journal · ${shortDay(parsed.date ?? today)}`
+    : parsed.kind === 'page' ? `New page in Notes · ${tLabel}`
+    : `Note in the Journal · ${tLabel}${parsed.date && parsed.date !== today ? ' · ' + shortDay(parsed.date) : ''}`;
+  const saveLabel = parsed.kind === 'task' ? 'Add task' : parsed.kind === 'workstream' ? 'Add ' + streamLabel.toLowerCase()
+    : parsed.kind === 'event' ? 'Add ' + (parsed.command?.label ?? 'event').toLowerCase() : parsed.kind === 'page' ? 'Add page' : 'Save';
+  const journalOpen = (eventId: string) => () => navigate(nodePath(root, 'journal') + '?event=' + encodeURIComponent(eventId));
   const save = async () => {
     const value = text.trim();
     if (!value || busy) return;
+    if (!parsed.text) { showNotice(`Write something after ${parsed.command?.cmd ?? 'the command'}`); return; }
     setBusy(true);
     try {
-      const task = /^\/t(ask)?\s+/i.exec(value);
-      if (task) {
-        const target = tree.data?.nodes.find((n) => n.id === targetId);
-        const parent = target ? taskParentFor(target, tree.data) : undefined;
-        if (!parent) throw new Error('This item cannot hold tasks');
-        const created = await captureTask(parent.id, value.slice(task[0].length));
-        showNotice(`Task added to ${parent.title}`, { label: 'Open', run: () => navigate(nodePath(created.node.id)) });
+      if (parsed.kind === 'task') {
+        if (!taskParent) throw new Error('This item cannot hold tasks');
+        const created = await captureTask(taskParent.id, parsed.text, { dueDate: parsed.date ?? undefined, priority: parsed.priority ?? undefined });
+        showNotice(`Task added to ${taskParent.title}`, { label: 'Open', run: () => navigate(nodePath(created.node.id)) });
+      } else if (parsed.kind === 'workstream') {
+        if (!rootNode || !STREAM_PARENTS.has(rootNode.kind)) throw new Error('This project cannot hold workstreams');
+        const { title, rest } = splitCapture(parsed.text);
+        const created = await post<NodeResult>('node-create', { kind: streamKind, parentId: rootNode.id, title, ...(rest ? { description: rest.slice(0, 10000) } : {}) });
+        afterWrite(created.node);
+        invalidate('tree');
+        showNotice(`${streamLabel} added to ${rootNode.title}`, { label: 'Open', run: () => navigate(nodePath(created.node.id)) });
+      } else if (parsed.kind === 'page') {
+        const { title } = splitCapture(parsed.text);
+        const list = (await get<{ sections: SectionRow[] }>('notebook-sections', { id: root })).sections;
+        const owner = target?.depth === 3 ? target.parentId : tId;
+        const section = (target && target.depth > 1 ? list.find((x) => x.autoFor === owner) : undefined)
+          ?? list.find((x) => x.role !== 'journal' && !x.autoFor);
+        const created = await post<{ page?: { id: string; section_id: string } }>('notebook-page-create',
+          { id: root, ...(section ? { sectionId: section.id } : {}), title, html: paragraphs(parsed.text) });
+        invalidate('notebook-pages:'); invalidate('notebook-sections:');
+        const page = created.page;
+        showNotice(`Page added to Notes`, page ? { label: 'Open', run: () =>
+          navigate(nodePath(root, 'notes') + '?section=' + encodeURIComponent(page.section_id) + '&page=' + encodeURIComponent(page.id)) } : undefined);
       } else {
-        const note = await captureNote(targetId, value);
+        const note = await captureNote(tId, parsed.text, { kind: parsed.eventKind, eventDate: parsed.date ?? undefined });
         invalidate('notebook-pages:');
-        showNotice(`Noted in ${targetLabel}`, { label: 'Open', run: () =>
-          navigate(nodePath(root, 'notes') + '?view=timeline&event=' + encodeURIComponent(note.eventId)) });
+        showNotice(parsed.kind === 'event' ? `${parsed.command?.label ?? 'Event'} added to the Journal` : `Noted in ${tLabel}`,
+          { label: 'Open', run: journalOpen(note.eventId) });
       }
       setText('');
+      onSaved?.(parsed.kind === 'workstream' ? root : tId);
     } catch (error) {
       showNotice('Not saved: ' + describeError(error) + ' · your text is still in the box');
     } finally { setBusy(false); }
@@ -63,38 +128,76 @@ export function PageComposer({ targetId, targetLabel, placeholder }: { targetId:
       }
       invalidate('materials-v3:');
       showNotice(`File added to ${targetLabel}`, { label: 'Open', run: () =>
-        navigate(nodePath(root, 'materials') + '?preview=' + encodeURIComponent(result.id)) });
+        navigate(nodePath(homeRoot, 'materials') + '?preview=' + encodeURIComponent(result.id)) });
     } catch (error) {
       showNotice(error instanceof ApiError && error.status === 409
         ? 'A file with this name already exists. Add it from the Library to choose a new name.'
         : 'File not added: ' + describeError(error));
     } finally { setBusy(false); if (fileInput.current) fileInput.current.value = ''; }
   };
+  const applyHash = (n: TreeNode) => {
+    setText((value) => value.replace(/(^|\s)#[^\s#]*$/, (_m, lead: string) => lead + hashToken(n.title) + ' '));
+    setPick(0);
+    window.setTimeout(() => textArea.current?.focus(), 0);
+  };
+  const applyCommand = (cmd: string) => {
+    setText((value) => cmd + ' ' + value.replace(/^\/[a-z]*\s*/i, ''));
+    setPick(0);
+    window.setTimeout(() => textArea.current?.focus(), 0);
+  };
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (menuOpen && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      event.preventDefault();
+      setPick((i) => (i + (event.key === 'ArrowDown' ? 1 : menuSize - 1)) % menuSize);
+      return;
+    }
+    if (menuOpen && (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey))) {
+      event.preventDefault();
+      if (suggestions.length) applyCommand(suggestions[Math.min(pick, suggestions.length - 1)]!.cmd);
+      else applyHash(hashList[Math.min(pick, hashList.length - 1)]!);
+      return;
+    }
+    if (event.key === 'Escape' && menuOpen) { event.preventDefault(); setText(''); return; }
     if (event.key === 'Enter' && !event.shiftKey && !isComposing(event.nativeEvent)) { event.preventDefault(); void save(); }
   };
   const onDrop = (event: DragEvent) => { event.preventDefault(); setOver(false); void attach(event.dataTransfer.files?.[0]); };
-  const isTask = /^\/t(ask)?\s/i.test(text);
-  const textArea = useRef<HTMLTextAreaElement>(null);
+  const isTask = parsed.kind === 'task';
   const toggleTask = () => {
-    setText((value) => (/^\/t(ask)?\s/i.test(value) ? value.replace(/^\/t(ask)?\s+/i, '') : '/t ' + value));
+    setText((value) => (/^\/t(ask)?(\s|$)/i.test(value) ? value.replace(/^\/t(ask)?\s*/i, '') : '/t ' + value));
     window.setTimeout(() => textArea.current?.focus(), 0);
   };
-  return <div className={'page-composer' + (over ? ' is-over' : '') + (text.trim() ? ' has-text' : '') + (isTask ? ' is-task' : '')} aria-busy={busy}
+  const icon = parsed.kind === 'task' ? 'tasks' : parsed.kind === 'workstream' ? 'blocks' : parsed.kind === 'event' ? 'history' : parsed.kind === 'page' ? 'file-text' : 'edit';
+  return <div className={'page-composer' + (over ? ' is-over' : '') + (text.trim() ? ' has-text' : '') + (isTask ? ' is-task' : '') + ' is-' + parsed.kind} aria-busy={busy}
     onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setOver(true); } }}
     onDragLeave={() => setOver(false)} onDrop={onDrop}>
-    <span className="page-composer-icon" aria-hidden="true"><Icon name={isTask ? 'tasks' : 'edit'} size={18}/></span>
+    <span className="page-composer-icon" aria-hidden="true"><Icon name={icon} size={18}/></span>
+    {leading ? <div className="page-composer-leading">{leading}</div> : null}
     <textarea ref={textArea} rows={1} value={text} aria-label={'Write to ' + targetLabel} disabled={busy}
-      placeholder={placeholder ?? (over ? 'Drop to attach the file' : 'Capture a note, a task (/t) or drop a file…')}
-      onChange={(event) => setText(event.target.value)} onKeyDown={onKey}/>
+      aria-autocomplete="list" aria-expanded={menuOpen} aria-controls={menuOpen ? 'composer-commands-' + targetId : undefined}
+      placeholder={placeholder ?? (over ? 'Drop to attach the file' : 'Write a note… or type / for task, workstream, event, page')}
+      onChange={(event) => { setText(event.target.value); setPick(0); }} onKeyDown={onKey}
+      onFocus={() => setFocused(true)} onBlur={() => window.setTimeout(() => setFocused(false), 120)}/>
+    {menuOpen ? <ul className="page-composer-menu" role="listbox" id={'composer-commands-' + targetId} aria-label="Commands">
+      {suggestions.map((c, i) => <li key={c.cmd} role="option" aria-selected={i === pick}>
+        <button type="button" tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={() => applyCommand(c.cmd)}>
+          <kbd>{c.cmd}</kbd><strong>{c.kind === 'workstream' ? streamLabel : c.label}</strong><span>{c.hint}</span></button></li>)}
+      {hashList.map((n, i) => <li key={n.id} role="option" aria-selected={i === pick}>
+        <button type="button" tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={() => applyHash(n)}>
+          <kbd>L{n.depth}</kbd><strong>{n.title}</strong><span>{pathLabel(tree.data, n.id)}</span></button></li>)}
+    </ul> : null}
+    {text.trim() && !menuOpen ? <p className="page-composer-preview" role="status"><Icon name="chevron-right" size={12}/> {preview}</p> : null}
     <div className="page-composer-bar">
       <button type="button" className={isTask ? 'page-composer-chip is-on' : 'page-composer-chip'} aria-pressed={isTask}
         title="Save as a task (/t)" disabled={busy} onClick={toggleTask}><Icon name="tasks" size={14}/> Task</button>
       <button type="button" className="page-composer-chip" aria-label="Attach a file" title="Attach a file (or drop it here)"
         disabled={busy} onClick={() => fileInput.current?.click()}><Icon name="paperclip" size={14}/> File</button>
-      <span className="page-composer-to" title="Saved to">to {targetLabel}</span>
+      {focused || text ? <span className="page-composer-help" aria-label="Commands">
+        <span><kbd>↵</kbd> note</span><span><kbd>/t</kbd> task</span><span><kbd>/w</kbd> {streamLabel.toLowerCase()}</span>
+        <span><kbd>/e</kbd> event</span><span><kbd>/m</kbd> meeting</span><span><kbd>/d</kbd> decision</span><span><kbd>/p</kbd> page</span>
+        <span><kbd>#name</kbd> where</span><span><kbd>@fri</kbd> date</span><span><kbd>!high</kbd> priority</span></span>
+        : <span className="page-composer-to" title="Saved to">to {tLabel}</span>}
       <button type="button" className="btn btn-primary page-composer-save" disabled={busy || !text.trim()}
-        onClick={() => void save()}>{busy ? 'Saving…' : isTask ? 'Add task' : 'Save'} <kbd>↵</kbd></button>
+        onClick={() => void save()}>{busy ? 'Saving…' : saveLabel} <kbd>↵</kbd></button>
     </div>
     <input ref={fileInput} type="file" className="visually-hidden" aria-label={'Attach a file to ' + targetLabel}
       onChange={(event) => void attach(event.target.files?.[0])}/>
@@ -172,7 +275,7 @@ export function RecentList({ nodeId, rootId, limit = 6 }: { nodeId: string; root
   const notes = nodePath(rootId, 'notes'), library = nodePath(rootId, 'materials');
   const items: RecentItem[] = [
     ...(events.data?.items ?? []).map((e) => ({ key: 'e' + e.eventId, kind: 'note' as const, title: e.title, where: e.sourcePath.at(-1)?.title, date: e.date,
-      open: () => navigate(notes + '?view=timeline&event=' + encodeURIComponent(e.eventId)) })),
+      open: () => navigate(nodePath(rootId, 'journal') + '?event=' + encodeURIComponent(e.eventId)) })),
     ...(pages.data?.items ?? []).map((p) => ({ key: 'p' + p.id, kind: 'page' as const, title: p.title, where: p.ownerTitle, date: p.updated_at.slice(0, 10),
       open: () => navigate(notes + '?page=' + encodeURIComponent(p.id)) })),
     ...[...(files.data?.items ?? []), ...(files.data?.descendants ?? [])].map((f) => ({ key: 'f' + f.id, kind: 'file' as const,

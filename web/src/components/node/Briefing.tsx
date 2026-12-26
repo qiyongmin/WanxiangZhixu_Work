@@ -11,7 +11,9 @@ import { openChildAdd } from '../../lib/ui';
 import { Icon } from '../icons';
 import { TaskDescription } from './ItemPanels';
 import { AddTaskLine } from './OutlinePage';
-import { NeedsYou, PageComposer, RecentList, shortDay, TaskLine, taskOpenUrl } from './PageParts';
+import { NeedsYou, PageComposer, RecentList, shortDay, TaskLine } from './PageParts';
+import { TaskDrawer, useTaskDrawer } from './TaskDrawer';
+import { TaskOpenContext } from '../tasks/taskOpen';
 
 const NOW_RANK: Record<string, number> = { Blocked: 1, 'In Progress': 2, Waiting: 3 };
 /** One view setting for the L1 and L2 pages; Board is the default. */
@@ -53,6 +55,18 @@ export function streamLanes(streams: readonly TreeNode[], tasks: readonly TaskRo
     return { item, tasks: open, done, total: mine.length, nextDue, blocked: open.filter((t) => t.status === 'Blocked').length };
   });
 }
+const MAX_DOTS = 8;
+/** Done/total as a short chain of dots (filled = done) plus "done/total". Long lists are scaled to 8 dots. */
+export function ProgressDots({ done, total }: { done: number; total: number }) {
+  if (!total) return <span className="progress-dots is-empty" title="No tasks yet">no tasks</span>;
+  const count = Math.min(total, MAX_DOTS);
+  const filled = total <= MAX_DOTS ? done : Math.round((done / total) * MAX_DOTS);
+  return <span className="progress-dots" role="img" aria-label={`${done} of ${total} tasks done`} title={`${done} of ${total} tasks done`}>
+    <span className="progress-dots-chain" aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => <i key={i} className={i < filled ? 'is-done' : undefined}/>)}</span>
+    <span className="progress-dots-count" aria-hidden="true">{done}/{total}</span>
+  </span>;
+}
 /** Kept for older callers/tests: progress per workstream. */
 export const streamProgress = (streams: readonly TreeNode[], tasks: readonly TaskRow[]) =>
   streamLanes(streams, tasks).map((l) => ({ item: l.item, done: l.done.length, total: l.total, nextDue: l.nextDue, blocked: l.blocked }));
@@ -63,12 +77,10 @@ function LaneCard({ lane, writable, onOpen }: { lane: Lane; writable: boolean; o
   return <section className="page-card lane" data-l1-child={item.id} aria-label={item.title}>
     <header className="lane-head">
       <button type="button" className="lane-title" onClick={() => navigate(nodePath(item.id))} title={'Open ' + item.title}>
-        <Icon name="blocks" size={15}/><span>{item.title}</span></button>
-      <span className="stream-progress" aria-hidden="true"><span style={{ width: total ? `${Math.round((done.length / total) * 100)}%` : '0%' }}/></span>
+        <Icon name="blocks" size={15}/><span>{item.title}</span><ProgressDots done={done.length} total={total}/></button>
       <span className="lane-meta">
         {blocked ? <span className="task-line-status is-blocked">{blocked} blocked</span> : null}
         {nextDue ? <span>next {shortDay(nextDue)}</span> : null}
-        <span>{total ? `${done.length}/${total}` : 'no tasks'}</span>
       </span>
     </header>
     <div className="page-card-body">
@@ -93,7 +105,9 @@ export function Briefing({ node, streams, query, queryKey, groupLabel, onAllTask
   const lanes = useMemo(() => streamLanes(streams, tasks ?? []), [streams, tasks]);
   const direct = useMemo(() => briefingLists((tasks ?? []).filter((t) => t.path.length <= 1)), [tasks]);
   const [board, setBoard] = usePageBoard();
-  const open = (task: TaskRow) => navigate(taskOpenUrl(task));
+  // V3.12: tasks open in a drawer on this page (?task=), no trip to the L2 page.
+  const drawer = useTaskDrawer();
+  const open = (task: TaskRow) => drawer.open(task.id);
   const writable = !node.archivedAt;
   const single = node.kind === 'topic' ? 'campaign' : 'workstream';
   const directOpen = [...direct.now, ...direct.next];
@@ -113,22 +127,20 @@ export function Briefing({ node, streams, query, queryKey, groupLabel, onAllTask
       {!tasks ? <p className="muted" role="status">{query.status === 'error' ? 'Tasks could not be loaded.' : 'Loading…'}</p> : null}
       {tasks && board ? <section className="page-card" aria-label="Workstream board">
         <div className="page-card-body lane-kanban">
-          <Suspense fallback={<p className="muted" role="status">Loading…</p>}>
+          <Suspense fallback={<p className="muted" role="status">Loading…</p>}><TaskOpenContext.Provider value={open}>
             <LaneKanban queryKey={queryKey} today={localToday()} inlineDue rows={[
               ...lanes.map((lane) => ({ id: lane.item.id, tasks: lane.tasks, head: <>
                 <button type="button" className="lane-title" onClick={() => navigate(nodePath(lane.item.id))} title={'Open ' + lane.item.title}>
-                  <Icon name="blocks" size={15}/><span>{lane.item.title}</span></button>
-                <span className="lane-meta">
+                  <Icon name="blocks" size={15}/><span>{lane.item.title}</span><ProgressDots done={lane.done.length} total={lane.total}/></button>
+                {lane.blocked || lane.nextDue ? <span className="lane-meta">
                   {lane.blocked ? <span className="task-line-status is-blocked">{lane.blocked} blocked</span> : null}
-                  {lane.nextDue ? <span>next {shortDay(lane.nextDue)}</span> : null}
-                  <span>{lane.total ? `${lane.done.length}/${lane.total}` : 'no tasks'}</span></span>
-                <span className="stream-progress" aria-hidden="true"><span style={{ width: lane.total ? `${Math.round((lane.done.length / lane.total) * 100)}%` : '0%' }}/></span>
+                  {lane.nextDue ? <span>next {shortDay(lane.nextDue)}</span> : null}</span> : null}
                 {writable ? <AddTaskLine parentId={lane.item.id}/> : null}</> })),
               ...(directOpen.length ? [{ id: node.id, tasks: directOpen, head: <>
                 <span className="lane-title"><Icon name="tasks" size={15}/><span>Project (no {single})</span></span>
                 {writable ? <AddTaskLine parentId={node.id}/> : null}</> }] : []),
             ]}/>
-          </Suspense>
+          </TaskOpenContext.Provider></Suspense>
           {!lanes.length ? <p className="muted page-empty">No {groupLabel.toLowerCase()} yet. They are optional: tasks can sit directly in the project.</p> : null}
         </div>
       </section> : null}
@@ -138,6 +150,7 @@ export function Briefing({ node, streams, query, queryKey, groupLabel, onAllTask
       </div> : null}
       {writable ? <button type="button" className="link-button add-line" onClick={() => openChildAdd(node.id, node.kind)}>
         <Icon name="plus" size={14}/> Add {single}</button> : null}
+      {drawer.taskId ? <TaskDrawer taskId={drawer.taskId} onClose={drawer.close} onOpenTask={drawer.open}/> : null}
       <footer className="page-foot">
         <button type="button" className="link-button" onClick={onAllTasks}>All tasks ({tasks?.length ?? 0}) →</button>
         <button type="button" className="link-button" onClick={() => navigate(nodePath(node.id, 'activity'))}>Activity →</button>

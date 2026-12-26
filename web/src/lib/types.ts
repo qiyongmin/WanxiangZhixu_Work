@@ -6,7 +6,7 @@ export type Status = (typeof STATUSES)[number];
 export const OPEN_STATUSES = ['Planned', 'In Progress', 'Waiting', 'Blocked'] as const;
 export type OpenStatus = (typeof OPEN_STATUSES)[number];
 
-export const TABS = ['overview', 'tasks', 'notes', 'materials', 'activity'] as const;
+export const TABS = ['overview', 'tasks', 'journal', 'notes', 'materials', 'activity'] as const;
 export type TabId = (typeof TABS)[number];
 
 export type NodeKind =

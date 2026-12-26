@@ -6,10 +6,11 @@ import { useQuery } from '../../lib/queryCache';
 import { navigate, nodePath, useAppPath } from '../../lib/router';
 import { openQuickAdd } from '../../lib/ui';
 import type { NodeDTO, TabId, TreeNode, TreeView, TasksView } from '../../lib/types';
-import { Icon } from '../icons';
+import { Icon, type IconName } from '../icons';
 import { IconMenu } from '../Menu';
 import { MaterialsWorkspaceV4 as MaterialsTab } from '../materials/MaterialsWorkspaceV4';
 import { NotesTab } from '../notes/NotesTab';
+import { JournalTab } from '../notes/JournalTab';
 import { TasksBrowser, useTasksViewState } from '../tasks/TasksBrowser';
 import { tasksKey } from '../tasks/TasksTab';
 import { useTaskMover } from '../tasks/useTaskMover';
@@ -28,7 +29,7 @@ export function explorerChildren(tree: TreeView | undefined, parentId: string): 
 export function explorerSelection(_path: string, _tab: TabId, _children: TreeNode[]): null {
   return null;
 }
-export type ExplorerPanel = 'workstreams' | 'tasks' | 'notes' | 'materials' | 'activity' | 'brief';
+export type ExplorerPanel = 'workstreams' | 'tasks' | 'journal' | 'notes' | 'materials' | 'activity' | 'brief';
 export function explorerPanel(path: string, tab: TabId): ExplorerPanel {
   if(tab !== 'overview') return tab;
   const legacyPanel=new URLSearchParams(path.split('?')[1] ?? '').get('panel');
@@ -40,6 +41,13 @@ export function explorerUrl(rootId: string, panel: ExplorerPanel, childId: strin
   if (childId) return nodePath(childId, tab);
   return nodePath(rootId, tab) + (panel === 'brief' ? '?panel=brief' : '');
 }
+
+const L1_TABS: readonly { id: 'workstreams' | 'journal' | 'notes' | 'materials'; label: string; icon: IconName }[] = [
+  { id: 'workstreams', label: 'Overview', icon: 'overview' },
+  { id: 'journal', label: 'Journal', icon: 'history' },
+  { id: 'notes', label: 'Notes', icon: 'note' },
+  { id: 'materials', label: 'Materials', icon: 'folder' },
+];
 
 function isWorkstreamKind(item: TreeNode): boolean {
   return item.kind === 'workstream' || item.kind === 'campaign';
@@ -73,13 +81,13 @@ export function InitiativeExplorer({ node, tab, tree }: {
       data-l1-canvas="v3" data-l1-kind={node.kind} data-root-id={node.id}
       data-selected-id={node.id}>
       <div className="workspace-tab-tools"><nav className="l1-explorer-panels l1-canvas-tabs" aria-label="Project Canvas content">
-        {(['workstreams', 'notes', 'materials'] as const).map(item => (
+        {L1_TABS.map(({ id: item, label, icon }) => (
           <button type="button" key={item} aria-current={activeTab === item ? 'page' : undefined}
-            aria-label={item === 'workstreams' ? 'Overview' : item === 'notes' ? 'Notes' : 'Materials'}
+            aria-label={label}
             className={activeTab === item ? 'l1-panel-button is-active' : 'l1-panel-button'}
             onClick={() => changeTab(item)}>
-            <Icon name={item === 'workstreams' ? 'overview' : item === 'notes' ? 'note' : 'folder'} size={18}/>
-            <span>{item === 'workstreams' ? 'Overview' : item === 'notes' ? 'Notes' : 'Materials'}</span>
+            <Icon name={icon} size={18}/>
+            <span>{label}</span>
           </button>
         ))}
         <IconMenu label="More" icon="more" align="end"
@@ -107,6 +115,7 @@ export function InitiativeExplorer({ node, tab, tree }: {
         <div className="l1-canvas-notes" hidden={activeTab !== 'notes'}>
           <NotesTab key={node.id} node={node} focused/>
         </div>
+        {activeTab === 'journal' ? <JournalTab node={node}/> : null}
         {activeTab === 'materials' ? <MaterialsTab node={node}/> : null}
         {activeTab === 'activity' ? <ActivityTab node={node}/> : null}
         {activeTab === 'brief' ? <SummaryBlock node={node}/> : null}

@@ -2,6 +2,7 @@
 
 * ``capture-note`` writes a Journal Event + body Page for a Work node in one
   transaction (same shape as V3.6 status events, editable in the Event editor).
+  Optional ``kind`` (journal/meeting/decision/milestone/other) and ``eventDate``.
 * ``inbox-add`` stores text that has no project yet (idempotent per ``clientId``,
   used to import the old browser-only Quick Capture entries).
 * ``inbox-resolve`` turns an Inbox item into a Journal note, links it to a Task
@@ -56,28 +57,30 @@ def _local_day():
     return dt.datetime.now().astimezone().date().isoformat()
 
 
-def _write_note(con, owner, text, day=None):
+def _write_note(con, owner, text, day=None, kind='journal'):
     import work_notebook_v34 as v34
     import work_notebook_v36 as v36
     nb._require(con)
     if not v36.ready(con):
         _err('Notes V3.6 is required for capture', 'notebook_v36_migration_required', 409)
     nb._node(con, owner)
+    if kind not in nb.TYPES:
+        _err('Unknown Event type')
     title, body = split(text)
     day = day or _local_day()
     nb._event_stamp(day)
     section = nb._find_or_create(con, owner, 'journal', 'Journal')
     page = nb._make_page(con, owner, section['id'], title, body)
-    event_id = v36._new_event(con, owner, title, day, 'journal')
+    event_id = v36._new_event(con, owner, title, day, kind)
     v34.ensure_page_date(con, page['id'], day)
     nb._event_revision(con, v36._event_any(con, event_id))
     v36._body(con, event_id, page['id'])
-    return {'eventId': event_id, 'pageId': page['id'], 'ownerId': owner, 'title': title, 'eventDate': day}
+    return {'eventId': event_id, 'pageId': page['id'], 'ownerId': owner, 'title': title, 'eventDate': day, 'kind': kind}
 
 
 def capture_note(body, path=None):
     with nodes._writer(path) as con:
-        return _write_note(con, body.get('id'), _text(body.get('text')), body.get('eventDate'))
+        return _write_note(con, body.get('id'), _text(body.get('text')), body.get('eventDate'), body.get('kind') or 'journal')
 
 
 def inbox_add(body, path=None):

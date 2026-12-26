@@ -1,4 +1,7 @@
 import { CockpitInbox } from './CockpitInbox';
+import { CockpitPageCapture } from './CockpitCapture';
+import { TaskDrawer, useTaskDrawer } from '../node/TaskDrawer';
+import { TaskOpenContext } from '../tasks/taskOpen';
 import { useConfirmDone } from '../tasks/useTaskMover';
 import { offerUndoDone, updateNode } from '../../lib/taskWrite';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
@@ -144,7 +147,7 @@ export function RecentTimeline({ query, gone, activeId, onOpen, onSelect }: Omit
 }
 
 /** Overview: six independent groups (each with its own useQuery, so one failing group does not affect the others). */
-export function CockpitOverview() {
+export function CockpitOverview({ onOpenTask }: { onOpenTask?: (id: string) => void } = {}) {
   const overdue = useGroup('overdue');
   const today = useGroup('today');
   const week = useGroup('week');
@@ -182,7 +185,8 @@ export function CockpitOverview() {
     try {
       const node = await get<NodeDTO>('node', { id });
       if (node.deletedAt || node.archivedAt) throw new ApiError(404, 'node_not_found', L2.itemGone);
-      navigate(nodePath(id));
+      if (onOpenTask && (node.kind === 'task' || node.kind === 'action')) onOpenTask(id);
+      else navigate(nodePath(id));
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
         showNotice(L2.itemGone);
@@ -192,7 +196,7 @@ export function CockpitOverview() {
         navigate(nodePath(id));
       }
     }
-  }, []);
+  }, [onOpenTask]);
 
   const nav = useListNav(navIds, (navId) => void open(navId.slice(navId.indexOf(':') + 1)));
   const onOpen = useCallback((row: TaskRow) => void open(row.id), [open]);
@@ -273,6 +277,8 @@ export function Cockpit() {
       setView(explicitView as CockpitViewId);
     }
   }, [explicitView]);
+  const drawer = useTaskDrawer();
+  const openRow = useCallback((row: TaskRow) => drawer.open(row.id), [drawer.open]);
   const choose = (next: CockpitViewId) => {
     setView(next);
     writeJson(KEYS.cockpitView, next);
@@ -308,7 +314,9 @@ export function Cockpit() {
           </button>
         </div>
       </div>
-      {view === 'overview' ? <CockpitOverview /> : null}
+      {view === 'overview' ? <CockpitPageCapture/> : null}
+      <TaskOpenContext.Provider value={openRow}>
+      {view === 'overview' ? <CockpitOverview onOpenTask={drawer.open}/> : null}
       <Suspense
         fallback={
           <p className="muted" role="status">
@@ -319,6 +327,8 @@ export function Cockpit() {
         {view === 'board' ? <Board /> : null}
         {view === 'week' ? <Week /> : null}
       </Suspense>
+      </TaskOpenContext.Provider>
+      {drawer.taskId ? <TaskDrawer taskId={drawer.taskId} onClose={drawer.close} onOpenTask={drawer.open}/> : null}
     </section>
   );
 }

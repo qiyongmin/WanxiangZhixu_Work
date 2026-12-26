@@ -16,6 +16,8 @@ import type { NodeDTO, TasksView } from '../../lib/types';
 import { Icon } from '../icons';
 import { IconMenu } from '../Menu';
 import { tasksKey } from '../tasks/TasksTab';
+import { TaskOpenContext } from '../tasks/taskOpen';
+import { TaskDrawer } from './TaskDrawer';
 import { TaskBoard, usePageBoard } from './Briefing';
 import { InlineProperties } from './InlineProperties';
 import { ItemMaterialsBox, ItemNotesBox, rootIdOf, TaskDescription } from './ItemPanels';
@@ -58,7 +60,7 @@ export function AddTaskLine({ parentId, label = 'Add task' }: { parentId: string
 }
 
 /** Right-hand panel for one selected task. */
-export function TaskContext({ taskId, rootId, onClose }: { taskId: string; rootId: string; onClose: () => void }) {
+export function TaskContext({ taskId, rootId, onClose, onOpenTask }: { taskId: string; rootId: string; onClose: () => void; onOpenTask?: (id: string) => void }) {
   const query = useQuery<NodeDTO>(keys.node(taskId), (signal) => get<NodeDTO>('node', { id: taskId }, { signal }));
   const node = query.data;
   const subs = useQuery<TasksView>(tasksKey(taskId, true), directTasks(taskId), { enabled: Boolean(node?.childCount) });
@@ -92,7 +94,7 @@ export function TaskContext({ taskId, rootId, onClose }: { taskId: string; rootI
     {node.childCount ? <section className="outline-subtasks" aria-label="Sub-tasks">
       <h3 className="page-label">Sub-tasks</h3>
       <div className="task-lines">{sortTasks(subs.data?.items ?? []).map((t) =>
-        <TaskLine key={t.id} task={t} onOpen={() => navigate(nodePath(t.id))}/>)}</div>
+        <TaskLine key={t.id} task={t} onOpen={() => (onOpenTask ? onOpenTask(t.id) : navigate(nodePath(t.id)))}/>)}</div>
     </section> : null}
     <div className="item-boxes">
       <ItemNotesBox nodeId={node.id} rootId={rootId} limit={4} compact hideAdd/>
@@ -143,7 +145,9 @@ export function OutlinePage({ node, extra }: { node: NodeDTO; extra?: ReactNode 
           {showDone ? 'Hide done' : `Show done (${done.length})`}</button> : null}
       </header>
       {board ? <div className="outline-board lane-kanban">
-        {!query.data ? <p className="muted" role="status">Loading…</p> : <TaskBoard tasks={all} queryKey={tasksKey(node.id, true)}/>}
+        {!query.data ? <p className="muted" role="status">Loading…</p> : <TaskOpenContext.Provider value={(t) => select(t.id)}>
+          <TaskBoard tasks={all} queryKey={tasksKey(node.id, true)}/></TaskOpenContext.Provider>}
+        {selectedId ? <TaskDrawer taskId={selectedId} onClose={() => select(null)} onOpenTask={(id) => select(id)}/> : null}
         {writable ? <div className="page-list-foot"><AddTaskLine parentId={node.id}/></div> : null}
       </div> : <div className="page-card-body">
         {!query.data ? <p className="muted" role="status">{query.status === 'error' ? describeError(query.error) : 'Loading…'}</p> : null}

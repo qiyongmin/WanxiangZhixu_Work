@@ -43,11 +43,31 @@ export function moveTreeSection(ids: string[], source: string, target: string): 
   return next;
 }
 
-/** Left_Tree header: a compact "+" menu with New Task / New Item / New Section. */
+const TREE_DEPTH_KEY = 'tree-depth';
+const TREE_DEPTH_EVENT = 'kbw:tree-depth';
+const validDepth = (value: unknown) => (value === 1 || value === 2 ? value : undefined);
+/** How deep the tree goes: 2 = projects and workstreams (default), 1 = projects only. Shared by header and tree. */
+export function useTreeDepth(): [1 | 2, (depth: 1 | 2) => void] {
+  const [depth, setDepth] = useState<1 | 2>(() => readJson(TREE_DEPTH_KEY, validDepth, 2));
+  useEffect(() => {
+    const sync = () => setDepth(readJson(TREE_DEPTH_KEY, validDepth, 2));
+    window.addEventListener(TREE_DEPTH_EVENT, sync);
+    return () => window.removeEventListener(TREE_DEPTH_EVENT, sync);
+  }, []);
+  const set = useCallback((next: 1 | 2) => { writeJson(TREE_DEPTH_KEY, next); window.dispatchEvent(new Event(TREE_DEPTH_EVENT)); }, []);
+  return [depth, set];
+}
+
+/** Left_Tree header: a compact "+" menu with New Task / New Item / New Section, and the tree depth switch. */
 export function TreeHeader() {
+  const [depth, setDepth] = useTreeDepth();
   return (
     <div className="tree-head">
       <span className="tree-head-title">{L.treeHeading}</span>
+      <button type="button" className="btn btn-icon tree-depth-toggle" aria-pressed={depth === 1}
+        aria-label={depth === 1 ? 'Show workstreams in the tree' : 'Show projects only'}
+        title={depth === 1 ? 'Show workstreams in the tree' : 'Projects only (workstreams stay on each project board)'}
+        onClick={() => setDepth(depth === 1 ? 2 : 1)}><Icon name="layers" size={14}/></button>
       <IconMenu
         label={L2.createMenu}
         menuLabel={L2.createMenuLabel}
@@ -72,7 +92,8 @@ interface Props {
 /** WAI-ARIA tree：role=tree/treeitem/group，roving tabindex，展开状态存 kbw:v1:tree-expanded。 */
 export function LeftTree({ view, selectedId }: Props) {
   // V3.8: the tree shows L1 and L2; L3 tasks open inside their L2 page.
-  const model = useMemo(() => buildModel(view, 2), [view]);
+  const [depth] = useTreeDepth();
+  const model = useMemo(() => buildModel(view, depth), [view, depth]);
   const [savedIds, setSavedIds] = useState<string[]>(() => readJson(KEYS.treeExpanded, validateStringArray, []));
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [sectionMoving, setSectionMoving] = useState(false);

@@ -4,7 +4,7 @@ import { describeError } from '../../lib/errors';
 import { useQuery, invalidate, setData } from '../../lib/queryCache';
 import { navigate, nodePath, useAppPath } from '../../lib/router';
 import { notifyDraftChange, registerEditor, hasUnsavedDraft } from '../../lib/draftGuard';
-import { JournalWorkspace, firstLineOf, startEventDraft } from './JournalWorkspace';
+import { firstLineOf, startEventDraft } from './JournalWorkspace';
 import { NotebookEventEditor } from './NotebookEventEditor';
 import { cleanNoteHtml } from '../../lib/noteHtml';
 import { permanentlyDeleteNotebookItem, type NotebookDeleteKind } from '../../lib/notebookPurge';
@@ -374,14 +374,25 @@ export function NotebookV3({node}:{node:NodeDTO}) {
     signal=>get('notebook-sections',{id:node.id,archived:'1'},{signal}),
     {enabled:archivedSectionsOpen&&status.data?.version===4});
   const journal=sections.data?.sections.find(section=>section.role==='journal');
+  // V3.11: the Journal is its own tab, so Notes opens on the first real Section.
+  const v36Ready=v36.data?.ready===true;
+  const fallbackSection=v36Ready?sections.data?.sections.find(section=>section.role!=='journal'):(journal??sections.data?.sections[0]);
   const currentSection=(mode==='timeline'&&journal)
-    ?journal:(sections.data?.sections.find(section=>section.id===sectionId)??autoSectionFor(sourceParam)??journal??sections.data?.sections[0]??null);
+    ?journal:(sections.data?.sections.find(section=>section.id===sectionId)??autoSectionFor(sourceParam)??fallbackSection??null);
   const mapped=useQuery<{id?:string}>('notebook-v36-legacy:'+node.id+':'+(pageId??legacyNote??'none'),
     signal=>get('notebook-v36-event',{id:node.id,page:pageId,note:legacyNote},{signal}),
     {enabled:v36.data?.ready===true&&Boolean(pageId||legacyNote)&&!eventId});
   const isJournal=currentSection?.role==='journal';
   const resolvingLegacy=v36.data?.ready===true&&Boolean(pageId||legacyNote)&&!eventId&&!mapped.data&&mapped.status!=='error';
   const unified=v36.data?.ready===true&&(Boolean(eventId||params.get('draft')||mapped.data?.id)||mode==='timeline'||(isJournal&&!pageId&&!legacyNote));
+  // Journal links (old /notes?view=timeline&event=…, Journal pages) now open the Journal tab.
+  const onNotesTab=(path.split('?')[0]??'').endsWith('/notes');
+  useEffect(()=>{
+    if(!unified||!onNotesTab)return;
+    const next=new URLSearchParams(path.split('?')[1]??'');
+    for(const key of ['view','mode','section'])next.delete(key);
+    navigate(nodePath(node.id,'journal')+(next.toString()?'?'+next.toString():''),{replace:true});
+  },[unified,onNotesTab,path,node.id]);
   const pages=useQuery<PagesResponse>(
     'notebook-pages:'+node.id+':'+(currentSection?.id??'none')+':'+pageOffset+':'+search+':'+showArchived+':'+pageSource,
     signal=>get('notebook-pages',{id:node.id,section:currentSection?.id,limit:40,offset:pageOffset,q:search,archived:showArchived?'1':undefined,source:pageSource||undefined},{signal}),
@@ -778,7 +789,7 @@ export function NotebookV3({node}:{node:NodeDTO}) {
         {pageSource?<div className="nq-filter-chip" role="status">Only: {sourceTitle??'selected item'}
           <button type="button" aria-label="Show all levels" onClick={()=>{setPageSource('');navigate(pageUrl(node.id,currentSection?.id,actualPageId));}}><Icon name="close" size={12}/></button></div>:null}
         <nav className="nq-tree" role="tree" aria-label="Notebook Sections">
-          {sectionList.filter(x=>x.role==='journal').map(sectionRow)}
+          {v36Ready?null:sectionList.filter(x=>x.role==='journal').map(sectionRow)}
           {named.length||manage?<div className="nq-group">Sections</div>:null}
           {named.map(sectionRow)}
           {manage?<button type="button" className="nq-add-section" aria-label="Add Section" onClick={()=>void createSection()}>
@@ -830,7 +841,7 @@ export function NotebookV3({node}:{node:NodeDTO}) {
           <Icon name="history" size={15}/><span>New Event</span></button>:null}
       </div>
     </div>:null}
-    {unified?<JournalWorkspace key={node.id} node={node} params={params}/>:null}
+    {unified&&onNotesTab?<p className="muted" role="status">Opening the Journal…</p>:null}
     {resolvingLegacy?<p className="muted">Resolving Notes link…</p>:null}
     {mode==='pages'&&!unified&&!resolvingLegacy?<div className="nq-page-area">
       <div className="nq-bar">
